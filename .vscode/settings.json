@@ -1,0 +1,6 @@
+{
+  "idf.currentSetup": "C:\\Users\\alfredo\\esp\\esp-idf",
+  "idf.openOcdConfigs": [
+    "board/esp32s3-bridge.cfg"
+  ]
+}
