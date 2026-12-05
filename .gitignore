@@ -1,8 +1,7 @@
-*.o
-*.pyc
-
-# build
-build
-
-# MacOS directory files
-.DS_Store
+build/
+sdkconfig.old
+managed_components/
+.vscode/
+.devcontainer/
+dependencies.lock
+sdkconfig
