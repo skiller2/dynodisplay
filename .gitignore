@@ -1,0 +1,8 @@
+*.o
+*.pyc
+
+# build
+build
+
+# MacOS directory files
+.DS_Store

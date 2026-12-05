@@ -1,7 +1,12 @@
 #include <stdio.h>
-#include "esp_timer.h"
+#include <string.h>
+#include <stdlib.h>
+#include <time.h>
+#include <sys/time.h>
 
-#include "esp_lcd_panel_io.h"
+#include "esp_timer.h"
+#include "esp_random.h"
+#include "esp_sntp.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_cst816s.h"
@@ -9,20 +14,21 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/queue.h"
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
-#include "driver/gpio.h"
 #include "driver/ledc.h"
-#include "driver/i2c.h"
-
-#include "esp_log.h"
+#include "driver/i2c_master.h"
+#include "driver/uart.h"
 
 #include "lvgl.h"
-#include "demos/lv_demos.h"
+#include "main.h"
+#include "counter.h"
 
-#define EXAMPLE_PIN_NUM_SCLK 39
+
 #define EXAMPLE_PIN_NUM_MOSI 38
+#define EXAMPLE_PIN_NUM_SCLK 39
 #define EXAMPLE_PIN_NUM_MISO 40
 
 #define EXAMPLE_SPI_HOST SPI2_HOST
@@ -45,6 +51,11 @@
 
 #define EXAMPLE_PIN_NUM_BK_LIGHT 1
 
+#define UART_NUM UART_NUM_2
+#define UART_RX_GPIO 13
+#define UART_TX_GPIO 14
+#define UART_BUF_SIZE 1024
+
 #define LCD_BL_LEDC_TIMER LEDC_TIMER_0
 #define LCD_BL_LEDC_MODE LEDC_LOW_SPEED_MODE
 
@@ -64,6 +75,19 @@ static SemaphoreHandle_t lvgl_api_mux = NULL;
 
 esp_lcd_panel_handle_t panel_handle;
 esp_lcd_touch_handle_t tp;
+
+QueueHandle_t xQueueRPM;
+
+lv_obj_t *label_brightness;
+
+lv_timer_t *brightness_timer = NULL;
+lv_obj_t *cont_scroll;
+static lv_style_t style_band;
+static bool style_band_init_done = false;
+lv_obj_t *label_time;
+
+
+
 bool lvgl_lock(int timeout_ms)
 {
     // Convert timeout in milliseconds to FreeRTOS ticks
@@ -222,22 +246,22 @@ void touch_init(void)
 {
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
 
-    ESP_LOGI(TAG, "Initialize I2C");
-    const i2c_config_t i2c_conf = {
-        .mode = I2C_MODE_MASTER,
+    ESP_LOGI(TAG, "Initialize I2C bus");
+    i2c_master_bus_handle_t i2c_bus_handle = NULL;
+    i2c_master_bus_config_t i2c_bus_config = {
+        .i2c_port = EXAMPLE_I2C_NUM,
         .sda_io_num = EXAMPLE_PIN_NUM_I2C_SDA,
         .scl_io_num = EXAMPLE_PIN_NUM_I2C_SCL,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = 400000,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
     };
-    /* Initialize I2C */
-    ESP_ERROR_CHECK(i2c_param_config(EXAMPLE_I2C_NUM, &i2c_conf));
-    ESP_ERROR_CHECK(i2c_driver_install(EXAMPLE_I2C_NUM, i2c_conf.mode, 0, 0, 0));
+    ESP_ERROR_CHECK(i2c_new_master_bus(&i2c_bus_config, &i2c_bus_handle));
 
     ESP_LOGI(TAG, "Initialize touch IO (I2C)");
     esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c((esp_lcd_i2c_bus_handle_t)EXAMPLE_I2C_NUM, &tp_io_config, &tp_io_handle));
+    tp_io_config.scl_speed_hz = 400000;
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus_handle, &tp_io_config, &tp_io_handle));
 
     esp_lcd_touch_config_t tp_cfg = {
         .x_max = EXAMPLE_LCD_V_RES,
@@ -253,6 +277,21 @@ void touch_init(void)
 
     ESP_LOGI(TAG, "Initialize touch controller CST816");
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_cst816s(tp_io_handle, &tp_cfg, &tp));
+}
+
+void bsp_brightness_set_level(int level)
+{
+    if (level > 100)
+    {
+        ESP_LOGE(TAG, "Brightness value out of range");
+        return;
+    }
+    if (level < 0) level = 0;
+
+    uint32_t duty = (level * (LCD_BL_LEDC_DUTY - 1)) / 100;
+
+    ESP_ERROR_CHECK(ledc_set_duty(LCD_BL_LEDC_MODE, LCD_BL_LEDC_CHANNEL, duty));
+    ESP_ERROR_CHECK(ledc_update_duty(LCD_BL_LEDC_MODE, LCD_BL_LEDC_CHANNEL));
 }
 
 void bsp_brightness_init(void)
@@ -281,20 +320,76 @@ void bsp_brightness_init(void)
     ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
 }
 
-void bsp_brightness_set_level(uint8_t level)
+static void time_update_timer_cb(lv_timer_t *timer)
 {
-    if (level > 100)
-    {
-        ESP_LOGE(TAG, "Brightness value out of range");
+    (void)timer;
+    time_t now = time(NULL);
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
+    if (label_time == NULL) {
         return;
     }
+    if (lvgl_lock(10))
+    {
+        char buf[16];
+        strftime(buf, sizeof(buf), "%H:%M:%S", &timeinfo);
+        lv_label_set_text(label_time, buf);
+        lvgl_unlock();
+    }
+}
 
-    uint32_t duty = (level * (LCD_BL_LEDC_DUTY - 1)) / 100;
+static void clear_display_cb(lv_event_t *e)
+{
+    (void)e;
+    if (cont_scroll == NULL) {
+        return;
+    }
+    if (lvgl_lock(-1))
+    {
+        lv_obj_clean(cont_scroll);
+        lvgl_unlock();
+    }
+}
 
-    ESP_ERROR_CHECK(ledc_set_duty(LCD_BL_LEDC_MODE, LCD_BL_LEDC_CHANNEL, duty));
-    ESP_ERROR_CHECK(ledc_update_duty(LCD_BL_LEDC_MODE, LCD_BL_LEDC_CHANNEL));
+static void msgbox_close_cb(lv_event_t *ev)
+{
+    lv_obj_t *msgbox = (lv_obj_t *)ev->user_data;
+    if (lv_event_get_code(ev) == LV_EVENT_VALUE_CHANGED) {
+        int btn_id = lv_msgbox_get_active_btn(msgbox);
+        if (btn_id == 0) {
+            const char *msg = "DESC\n";
+            uart_write_bytes(UART_NUM, msg, strlen(msg));
+        }
+        lv_msgbox_close_async(msgbox);
+    }
+}
 
-    ESP_LOGI(TAG, "LCD brightness set to %d%%", level);
+static void desc_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lvgl_lock(-1))
+    {
+        static const char *btns[] = {"Yes", "No", ""};
+        lv_obj_t *msgbox = lv_msgbox_create(lv_scr_act(), "Send DESC to UART?", "Confirm?", btns, true);
+        lv_obj_add_event_cb(msgbox, msgbox_close_cb, LV_EVENT_VALUE_CHANGED, msgbox);
+        lvgl_unlock();
+    }
+}
+
+
+void uart_init(void)
+{
+    const uart_config_t uart_config = {
+        .baud_rate = 9600,
+        .data_bits = UART_DATA_8_BITS,
+        .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM, UART_BUF_SIZE * 2, 0, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(UART_NUM, &uart_config));
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM, UART_TX_GPIO, UART_RX_GPIO, -1, -1));
 }
 
 void lvgl_tick_timer_init(uint32_t ms)
@@ -309,7 +404,7 @@ void lvgl_tick_timer_init(uint32_t ms)
     ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_tick_timer, ms * 1000));
 }
 
-static void task(void *param)
+void task(void *param)
 {
     // ESP_LOGI(TAG, "run");
     while (1)
@@ -337,25 +432,221 @@ static void task(void *param)
     }
 }
 
-void app_main(void)
+void slider_event_cb(lv_event_t *e)
 {
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_VALUE_CHANGED)
+    {
+        // 获取当前滑块的值
+        lv_obj_t *slider = lv_event_get_target(e);
+        int value = lv_slider_get_value(slider);
+        // printf("Slider value: %d\n", value);
+
+        lv_label_set_text_fmt(label_brightness, "%d %%", value);
+        // bsp_lcd_brightness_set(value);
+        bsp_brightness_set_level(value);
+        // 阻止事件向上传递
+        lv_event_stop_bubbling(e);
+    }
+}
+
+void lvgl_brightness_ui_init(lv_obj_t *parent)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_set_size(obj, lv_pct(90), lv_pct(50));
+    lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0); 
+    // 创建滑动条
+    lv_obj_t *slider = lv_slider_create(obj);
+
+    // 设置滑动条的方向为水平
+    lv_slider_set_range(slider, 1, 100);          
+    lv_slider_set_value(slider, 80, LV_ANIM_OFF); 
+
+    // 调整滑动条大小和位置
+    lv_obj_set_size(slider, lv_pct(90), 20);    
+    lv_obj_align(slider, LV_ALIGN_CENTER, 0, 0); 
+
+    lv_obj_set_style_pad_top(obj, 20, 0);
+    lv_obj_set_style_pad_bottom(obj, 20, 0);
+    // lv_obj_set_style_pad_left(parent, 50, 0);
+    // lv_obj_set_style_pad_right(parent, 50, 0);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    // 添加事件回调（可选）
+    lv_obj_add_event_cb(slider, slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    label_brightness = lv_label_create(obj);
+    lv_label_set_text(label_brightness, "80%");
+    lv_obj_align(label_brightness, LV_ALIGN_TOP_MID, 0, 0);
+}
+
+void lvgl_uart_ui_init(lv_obj_t *parent)
+{
+    label_time = lv_label_create(parent);
+    lv_obj_align(label_time, LV_ALIGN_TOP_RIGHT, -4, 2);
+    lv_label_set_text(label_time, "--:--:--");
+
+    lv_obj_t *btn_clear = lv_btn_create(parent);
+    lv_obj_set_size(btn_clear, 70, 25);
+    lv_obj_align(btn_clear, LV_ALIGN_TOP_LEFT, 2, 2);
+    lv_obj_t *btn_label = lv_label_create(btn_clear);
+    lv_label_set_text(btn_label, "Clear");
+    lv_obj_center(btn_label);
+    lv_obj_add_event_cb(btn_clear, clear_display_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *btn_desc = lv_btn_create(parent);
+    lv_obj_set_size(btn_desc, 70, 25);
+    lv_obj_align(btn_desc, LV_ALIGN_TOP_LEFT, 74, 2);
+    lv_obj_set_style_bg_color(btn_desc, lv_color_make(255, 0, 0), 0);
+    lv_obj_t *btn_desc_label = lv_label_create(btn_desc);
+    lv_label_set_text(btn_desc_label, "DESC");
+    lv_obj_center(btn_desc_label);
+    lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
+
+    cont_scroll = lv_obj_create(parent);
+    lv_obj_set_size(cont_scroll, lv_pct(100), lv_pct(90));
+    lv_obj_align(cont_scroll, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_flex_flow(cont_scroll, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(cont_scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(cont_scroll, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(cont_scroll, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_clear_flag(cont_scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_style_pad_row(cont_scroll, 3, 0);
+    lv_obj_set_style_pad_all(cont_scroll, 4, 0);
+
+    lv_timer_create(time_update_timer_cb, 1000, NULL);
+}
+
+void uart_rx_task(void *arg)
+{
+    uint8_t data[UART_BUF_SIZE];
+    char line[UART_BUF_SIZE];
+    size_t line_len = 0;
+
+    while (1)
+    {
+        int len = uart_read_bytes(UART_NUM, data, UART_BUF_SIZE - 1, pdMS_TO_TICKS(50));
+        if (len > 0)
+        {
+            for (int i = 0; i < len; i++)
+            {
+                char c = (char)data[i];
+                if (c == '\r' || c == '\n')
+                {
+                    if (line_len > 0)
+                    {
+                        line[line_len] = '\0';
+                        if (lvgl_lock(-1))
+                        {
+                            if (cont_scroll != NULL)
+                            {
+                                lv_obj_t *band = lv_obj_create(cont_scroll);
+                                lv_obj_set_width(band, LV_PCT(100));
+                                lv_obj_set_height(band, LV_SIZE_CONTENT);
+                                lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
+                                lv_obj_set_style_radius(band, 4, 0);
+                                lv_obj_set_style_pad_all(band, 4, 0);
+
+                                uint32_t r = (esp_random() % 156) + 50;
+                                uint32_t g = (esp_random() % 156) + 50;
+                                uint32_t bcol = (esp_random() % 156) + 50;
+                                lv_obj_set_style_bg_color(band, lv_color_make(r, g, bcol), 0);
+
+                                lv_obj_t *lbl = lv_label_create(band);
+                                lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+                                lv_obj_set_width(lbl, LV_PCT(100));
+                                lv_label_set_text(lbl, line);
+
+                                lv_obj_scroll_to_view(band, LV_ANIM_ON);
+                            }
+                            lvgl_unlock();
+                        }
+                        line_len = 0;
+                    }
+                }
+                else
+                {
+                    if (line_len < (UART_BUF_SIZE - 1))
+                    {
+                        line[line_len++] = c;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void window_start_callback(void)
+{
+  //   ESP_LOGI(TAG, "Begin sampling");
+}
+
+static void frequency_callback(double hz)
+{
+    if (hz >0)
+        ESP_LOGI(TAG, "Frequency %f Hz", hz);
+}
+
+int app_main(void){
     lvgl_api_mux = xSemaphoreCreateRecursiveMutex();
     lv_init();
     display_init();
-    touch_init(); 
+    touch_init();
     lv_port_disp_init();
     lv_port_indev_init();
     lvgl_tick_timer_init(EXAMPLE_LVGL_TICK_PERIOD_MS);
     bsp_brightness_init();
     bsp_brightness_set_level(80);
+    uart_init();
+    setenv("TZ", "UTC-0", 1);
+    tzset();
+    //sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    //sntp_setservername(0, "pool.ntp.org");
+    //sntp_init();
     if (lvgl_lock(-1))
     {
-        lv_demo_widgets();
-        // lv_demo_benchmark();
-        // lv_demo_keypad_encoder();
-        // lv_demo_music();
-        // lv_demo_stress();
+        lvgl_uart_ui_init(lv_scr_act());
         lvgl_unlock();
     }
     xTaskCreatePinnedToCore(task, "bsp_lv_port_task", 1024 * 20, NULL, 5, NULL, 1);
+    xTaskCreate(uart_rx_task, "uart_rx_task", 1024 * 8, NULL, 10, NULL);
+
+
+
+
+
+
+
+    frequency_count_configuration_t * config = calloc(1, sizeof(*config));
+    config->pcnt_gpio = GPIO_SIGNAL_INPUT;
+    config->rmt_gpio = GPIO_RMT_GATE;
+    config->rmt_clk_div = RMT_CLK_DIV;
+    config->rmt_max_blocks = RMT_MAX_BLOCKS;
+    config->sampling_period_seconds = SAMPLE_PERIOD;
+    config->sampling_window_seconds = WINDOW_DURATION;
+    config->filter_length = FILTER_LENGTH;
+    config->window_start_callback = &window_start_callback;
+    config->frequency_update_callback = &frequency_callback;
+
+    xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
+
+
+    // task takes ownership of allocated memory
+    xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    return  0;
 }
+
