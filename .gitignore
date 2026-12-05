@@ -5,3 +5,4 @@ managed_components/
 .devcontainer/
 dependencies.lock
 sdkconfig
+build/CMakeFiles/git-data/head-ref

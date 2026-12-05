@@ -13,7 +13,7 @@ typedef struct
 
 
 
-#define GPIO_SIGNAL_INPUT (GPIO_NUM_34)  //GPIO number (IOxx) from which to read frequency signal.
+#define GPIO_SIGNAL_INPUT (GPIO_NUM_9)  //GPIO number (IOxx) from which to read frequency signal.
 #define GPIO_RMT_GATE     (GPIO_NUM_17) //GPIO number (IOxx) which is used internally to provide the pulse counter with a sampling window
 #define GPIO_LED          (2) //CONFIG_LED_GPIO)
 
