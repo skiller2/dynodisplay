@@ -631,7 +631,8 @@ int app_main(void){
 
 
     // task takes ownership of allocated memory
-    xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
+    // TEMP ISOLATION: frequency task disabled to locate heap corruptor
+    // xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
 
 
 
