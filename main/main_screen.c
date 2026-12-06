@@ -5,6 +5,7 @@
 #include "main.h"
 #include "main_screen.h"
 #include "conf_screen.h"
+#include "gauge_screen.h"
 
 #define RANURAS_DECODER 60.0 // is the number of pulses per revolution.
 #define DIAMETRO_M 0.043     // Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
@@ -29,6 +30,7 @@ static lv_obj_t *label_max_col1;
 static lv_obj_t *label_max_col2;
 
 static double max_rpm = 0, max_torque = 0, max_pot = 0, max_kph = 0;
+static double current_rpm = 0;
 static double previous_velang = 0.0;
 static int64_t previous_stamp = 0;
 static bool have_previous = false;
@@ -156,6 +158,12 @@ static void desc_btn_cb(lv_event_t *e)
     conf_screen_show();
 }
 
+static void gauge_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    gauge_screen_show();
+}
+
 void main_screen_init(lv_obj_t *screen)
 {
     main_screen = screen;
@@ -183,6 +191,16 @@ void main_screen_init(lv_obj_t *screen)
     lv_label_set_text(btn_desc_label, "Config");
     lv_obj_center(btn_desc_label);
     lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *btn_gauge = lv_btn_create(screen);
+    lv_obj_set_size(btn_gauge, 70, 25);
+    lv_obj_align(btn_gauge, LV_ALIGN_TOP_LEFT, 146, 2);
+    lv_obj_set_style_bg_color(btn_gauge, lv_color_make(0, 120, 255), 0);
+    lv_obj_t *btn_gauge_label = lv_label_create(btn_gauge);
+    lv_obj_set_style_text_font(btn_gauge_label, &lv_font_montserrat_14, 0);
+    lv_label_set_text(btn_gauge_label, "Gauge");
+    lv_obj_center(btn_gauge_label);
+    lv_obj_add_event_cb(btn_gauge, gauge_btn_cb, LV_EVENT_CLICKED, NULL);
 
     chart_rpm = create_graph(screen, 28, "RPM", lv_palette_main(LV_PALETTE_ORANGE), rpm_chart_max, &ser_rpm);
     chart_torque = create_graph(screen, 98, "TORQUE", lv_palette_main(LV_PALETTE_TEAL), torque_chart_max, &ser_torque);
@@ -215,6 +233,11 @@ lv_obj_t *main_screen_get(void)
     return main_screen;
 }
 
+double main_screen_get_current_rpm(void)
+{
+    return current_rpm;
+}
+
 void main_screen_show(void)
 {
     if (main_screen != NULL)
@@ -229,6 +252,7 @@ void reset_measurements(void)
     max_torque = 0;
     max_pot = 0;
     max_kph = 0;
+    current_rpm = 0;
 
     previous_velang = 0.0;
     previous_stamp = 0;
@@ -267,6 +291,8 @@ void freq_display_task(void *arg)
         double rpm =
             (double)sd.counter * 60.0 /
             (window_s * RANURAS_DECODER);
+
+        current_rpm = rpm;
 
         // Velocidad angular (rad/s)
         double velang =

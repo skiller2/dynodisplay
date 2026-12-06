@@ -29,6 +29,7 @@
 #include "counter.h"
 #include "main_screen.h"
 #include "conf_screen.h"
+#include "gauge_screen.h"
 
 
 #define EXAMPLE_PIN_NUM_MOSI 38
@@ -411,6 +412,7 @@ int app_main(void)
     }
     ESP_ERROR_CHECK(nvs_err);
     conf_screen_init();
+    gauge_screen_init();
 
     if (lvgl_lock(-1))
     {

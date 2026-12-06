@@ -13,6 +13,9 @@ void main_screen_init(lv_obj_t *screen);
 /* The main screen object (NULL until main_screen_init has run). */
 lv_obj_t *main_screen_get(void);
 
+/* Latest computed RPM (updated by freq_display_task). */
+double main_screen_get_current_rpm(void);
+
 /* Scroll container that receives UART status bands (NULL until init). */
 extern lv_obj_t *cont_scroll;
 
