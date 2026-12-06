@@ -1,0 +1,443 @@
+<!DOCTYPE HTML>
+<html>
+<!-- Rui Santos - Complete project details at https://RandomNerdTutorials.com
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software. -->
+
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://code.highcharts.com/highcharts.js"></script>
+  <style>
+    body {
+      x-min-width: 310px;
+      x-max-width: 800px;
+      x-height: 400px;
+      margin: 0 auto;
+    }
+
+    h2 {
+      font-family: Arial;
+      font-size: 2.5rem;
+      text-align: center;
+    }
+
+    h1,
+    h1 input {
+      font-family: Arial;
+      font-size: 1.5rem;
+      text-align: center;
+    }
+
+    .container {
+      width: 33%;
+      float: left;
+
+    }
+
+    h1 input {
+      width: 90%;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>F&O Mini-Z Dynamometer 1/28</h1>
+  <h1>sw version: 0.001, hw version: 0.005</h1>
+  <h1><input id="freetext"></input></h1>
+
+  <table style="width: 100%;">
+    <tbody>
+      <tr>
+        <td>
+          <div>
+            <span>Dientes Piñon</span><input id="pinon" value="12"></input>
+          </div>
+          <div>
+            <span>Dientes Corona</span><input id="corona" value="48"></input>
+          </div>
+          <div>
+            <span>MoI</span><input id="moi" value="0.0627148"></input><!-- Solo los 12 rules -->
+          </div>
+
+        </td>
+        <td>
+          <div>Max RPM Rodillo: <span id="rpmrodillo"></span></div>
+          <div>Max RPM Motor: <span id="rpmmotor"></span></div>
+          <div>Max Km/h: <span id="kph"></span> @ <span id="kphstm"></span>ms</div>
+          <div>Max Torque N/m: <span id="torque"></span> @ <span id="torquestm"></span>ms</div>
+          <div>Max Potencia HP: <span id="potencia"></span> @ <span id="potenciastm"></span>ms</div>
+
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table style="width: 100%;">
+    <tbody>
+      <tr>
+        <td>
+          <div id="chart-rpm" class="container"></div>
+          <div id="chart-torque" class="container"></div>
+          <div id="chart-potencia" class="container"></div>
+
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <table id="data">
+    <thead>
+      <tr>
+        <th>Time (ms)</th>
+        <th>Diff (ms)</th>
+        <th>count</th>
+        <th>rpm</th>
+        <th>km/h</th>
+        <th>torque N.m</th>
+        <th>rad/s</th>
+        <th>velang rad/s^2</th>
+        <th>potencia HP</th>
+
+
+      </tr>
+    </thead>
+    <tbody>
+    </tbody>
+    <tfoot>
+    </tfoot>
+  </table>
+
+
+</body>
+<script>
+  var tbodyRef = document.getElementById('data').getElementsByTagName('tbody')[0];
+  var last_time = 0
+  const maxms =  15000
+
+  function addRow(time, count, rpm, kph, torque, velang, acelang, potencia) {
+    var newRow = tbodyRef.insertRow();
+
+    // Insert a cell at the end of the row
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(time);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(time - last_time);
+    newCell.appendChild(newText);
+    last_time = time
+
+
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(count);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(rpm);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(kph);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(torque);
+    newCell.appendChild(newText);
+
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(velang);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(acelang);
+    newCell.appendChild(newText);
+
+    var newCell = newRow.insertCell();
+    // Append a text node to the cell
+    var newText = document.createTextNode(potencia);
+    newCell.appendChild(newText);
+
+  }
+  // Insert a row at the end of table
+
+
+  var chartTORQUE = new Highcharts.Chart({
+    chart: { renderTo: 'chart-torque', type: 'spline' },
+    title: { text: 'TORQUE' },
+    series: [{
+      showInLegend: false,
+      data: []
+    }],
+    plotOptions: {
+      spline: {
+        marker: {
+          radius: 4,
+          lineColor: '#666666',
+          lineWidth: 1
+        }
+      },
+
+      //    line: { animation: false,
+      //      dataLabels: { enabled: true }
+      //    },
+      series: { color: '#059e8a' }
+    },
+    //  xAxis: { type: 'datetime',
+    //    dateTimeLabelFormats: { ms: '%H:%M:%S' }
+    //  },
+
+    xAxis: {
+      max:maxms,
+      min:0,
+      title: {
+        text: 'Millisecs'
+      },
+      labels: {
+        format: '{value}ms'
+      },
+      accessibility: {
+        //            rangeDescription: 'Range: -90°C to 20°C.'
+      },
+      lineWidth: 2
+    },
+    yAxis: {
+//      max: 0.025,
+//      min: 0,
+      title: { text: 'N.m' }
+    },
+    credits: { enabled: false }
+  });
+
+
+
+  var chartRPM = new Highcharts.Chart({
+    chart: { renderTo: 'chart-rpm', type: 'spline' },
+    title: { text: 'RPM' },
+    series: [{
+      showInLegend: false,
+      data: []
+    }],
+    plotOptions: {
+      spline: {
+        marker: {
+          radius: 4,
+          lineColor: '#666666',
+          lineWidth: 1
+        }
+      },
+
+      //    line: { animation: false,
+      //      dataLabels: { enabled: true }
+      //    },
+      series: { color: '#059e8a' }
+    },
+    //  xAxis: { type: 'datetime',
+    //    dateTimeLabelFormats: { ms: '%H:%M:%S' }
+    //  },
+
+    xAxis: {
+      max:maxms,
+      min:0,
+      title: {
+        text: 'Millisecs'
+      },
+      labels: {
+        format: '{value}ms'
+      },
+      accessibility: {
+        //            rangeDescription: 'Range: -90°C to 20°C.'
+      },
+      lineWidth: 2
+    },
+    yAxis: {
+//      max: 10000,
+//      min: 0,
+      title: { text: 'RPM' }
+    },
+    credits: { enabled: false }
+  });
+
+  var chartPotencia = new Highcharts.Chart({
+    chart: { renderTo: 'chart-potencia', type: 'spline' },
+    title: { text: 'Potencia' },
+    series: [{
+      showInLegend: false,
+      data: []
+    }],
+    plotOptions: {
+      spline: {
+        marker: {
+          radius: 4,
+          lineColor: '#666666',
+          lineWidth: 1
+        }
+      },
+
+      //    line: { animation: false,
+      //      dataLabels: { enabled: true }
+      //    },
+      series: { color: '#059e8a' }
+    },
+    //  xAxis: { type: 'datetime',
+    //    dateTimeLabelFormats: { ms: '%H:%M:%S' }
+    //  },
+
+    xAxis: {
+      max:maxms,
+      min:0,
+
+      title: {
+        text: 'Millisecs'
+      },
+      labels: {
+        format: '{value}ms'
+      },
+      accessibility: {
+        //            rangeDescription: 'Range: -90°C to 20°C.'
+      },
+      lineWidth: 2
+    },
+    yAxis: {
+//      max: 0.01,
+//      // min: 0,
+      title: { text: 'HP' }
+    },
+    credits: { enabled: false }
+  });
+
+
+  let maxcounter = 0
+  let maxkph = 0
+  let maxtorque = 0
+  let maxpotencia = 0
+  let maxkphstm = 0
+  let maxtorquestm = 0
+  let maxpotenciastm = 0
+
+  let lastrpm = 0
+  let lastvelang = 0
+  let laststamp = 0
+  let cantmuestra = 0
+  const diametro_m = 0.043  //metros
+  const ranuras_decoder = 60
+
+  function redondeo(innum, decimales) {
+    const dec = 10 ** decimales
+    return (Math.round(innum * dec) / dec).toFixed(decimales);
+  }
+
+  async function getData() {
+    const response = await fetch("/api/rpm");
+    const lecturas = await response.json();
+    const moi = document.getElementById("moi").value
+    for (sd of lecturas) {
+      laststamp = (laststamp == 0) ? sd.stamp : laststamp
+      const x = sd.stamp - laststamp;
+
+      const rpm = sd.counter * (1 / 0.025) * 60 / ranuras_decoder
+      const velang = 2 * Math.PI * rpm / 60 // rad/s
+      const acelang = (velang - lastvelang) / 0.025
+
+      cantmuestra++
+      //const torque = (velang -lastvelang ==0)? lasttorque :   (velang -lastvelang) / 0.025 * moi / 1000   // N.m
+      //const torque =   (velang-lastvelang) / 0.025 * moi / 1000   // N.m
+      const torque = (velang) / (0.025 * cantmuestra) * moi / 1000
+      //const torque =(velang) / (0.025) * moi/1000
+      //const w = velang * torque
+      const potencia = rpm * torque / 7127
+
+      const y = sd.counter;
+      const directo = false
+      //const y = torqueNm;
+      if (directo || sd.counter > maxcounter &&  sd.counter>2) {
+        if (sd.counter > maxcounter) maxcounter = sd.counter
+        if (chartRPM.series[0].data.length > 300) {
+          chartRPM.series[0].addPoint([x, rpm], true, true, true);
+        } else {
+          chartRPM.series[0].addPoint([x, rpm], true, false, true);
+        }
+
+        if (chartTORQUE.series[0].data.length > 300) {
+          chartTORQUE.series[0].addPoint([x, torque], true, true, true);
+        } else {
+          chartTORQUE.series[0].addPoint([x, torque], true, false, true);
+        }
+
+        if (chartPotencia.series[0].data.length > 300) {
+          chartPotencia.series[0].addPoint([x, potencia], true, true, true);
+        } else {
+          chartPotencia.series[0].addPoint([x, potencia], true, false, true);
+        }
+
+      }
+
+      const kph = diametro_m * Math.PI / 1000 * rpm * 60
+      if (kph > maxkph) {
+        maxkph = kph
+        maxkphstm = sd.stamp - laststamp
+
+      }
+      if (torque > maxtorque) {
+        maxtorque = torque
+        maxtorquestm = sd.stamp - laststamp
+
+      }
+      if (potencia > maxpotencia) {
+        maxpotencia = potencia
+        maxpotenciastm = sd.stamp - laststamp
+      }
+
+      addRow(sd.stamp, sd.counter, rpm, kph, torque, velang, acelang, potencia)
+
+      lastrpm = rpm
+      lastvelang = velang
+      lasttorque = torque
+
+    }
+
+    if (lecturas.length > 0) {
+      const maxrpm = maxcounter * (1 / 0.025) * 60 / ranuras_decoder
+
+      document.getElementById("rpmrodillo").innerHTML = maxrpm;
+      document.getElementById("rpmmotor").innerHTML = maxrpm * document.getElementById("corona").value / document.getElementById("pinon").value
+      document.getElementById("kph").innerHTML = redondeo(maxkph, 2)
+      document.getElementById("torque").innerHTML = redondeo(maxtorque, 5)
+      document.getElementById("potencia").innerHTML = redondeo(maxpotencia, 5)
+      document.getElementById("kphstm").innerHTML = maxkphstm
+      document.getElementById("torquestm").innerHTML = maxtorquestm
+      document.getElementById("potenciastm").innerHTML = maxpotenciastm
+
+    }
+
+  }
+
+  function run(){
+    setTimeout(async function () {
+      try {
+        await getData()
+      } catch (error) {
+        
+      }
+      run()
+    },2000)
+  }
+
+  run()
+
+</script>
+
+
+
+</html>

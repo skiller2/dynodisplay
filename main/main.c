@@ -23,6 +23,8 @@
 #include "driver/uart.h"
 
 #include "lvgl.h"
+#include "nvs_flash.h"
+#include "nvs.h"
 #include "main.h"
 #include "counter.h"
 
@@ -91,6 +93,25 @@ static lv_obj_t *freq_value_label;
 // lv_coord_t is int16_t by default; clamp chart max to fit
 static const lv_coord_t freq_chart_max = MAX_FREQ_DISPLAY_HZ > 32000 ? 32000 : (lv_coord_t)MAX_FREQ_DISPLAY_HZ;
 
+#define NVS_NAMESPACE "cfg"
+#define NVS_KEY_IDLE_TIMEOUT "idle_timeout"
+#define DEFAULT_IDLE_TIMEOUT_SEC 30
+
+static lv_obj_t *main_screen = NULL;
+static lv_obj_t *config_screen = NULL;
+static lv_obj_t *idle_roller = NULL;
+static int32_t idle_timeout_sec = DEFAULT_IDLE_TIMEOUT_SEC;
+
+static const int32_t idle_values[] = {0, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600};
+#define IDLE_OPTION_COUNT ((int32_t)(sizeof(idle_values) / sizeof(idle_values[0])))
+static bool display_off = false;
+static int last_brightness = 80;
+static time_t last_touch_time = 0;
+
+static void display_set_off(bool off);
+static void config_load(void);
+static void config_save_idle_timeout(int32_t value);
+
 
 
 bool lvgl_lock(int timeout_ms)
@@ -140,6 +161,11 @@ static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
 
     if (touchpad_pressed && touchpad_cnt > 0)
     {
+        last_touch_time = time(NULL);
+        if (display_off)
+        {
+            display_set_off(false);
+        }
         data->point.x = touchpad_x[0];
         data->point.y = touchpad_y[0];
         data->state = LV_INDEV_STATE_PRESSED;
@@ -346,26 +372,143 @@ static void time_update_timer_cb(lv_timer_t *timer)
 static void clear_display_cb(lv_event_t *e)
 {
     (void)e;
-    if (cont_scroll == NULL) {
-        return;
-    }
     if (lvgl_lock(-1))
     {
-        lv_obj_clean(cont_scroll);
+        if (cont_scroll != NULL)
+        {
+            lv_obj_clean(cont_scroll);
+        }
+        if (freq_chart != NULL && freq_series != NULL)
+        {
+            lv_chart_set_all_value(freq_chart, freq_series, LV_CHART_POINT_NONE);
+        }
+        if (freq_value_label != NULL)
+        {
+            lv_label_set_text(freq_value_label, "Freq: -- Hz");
+        }
         lvgl_unlock();
     }
 }
 
-static void msgbox_close_cb(lv_event_t *ev)
+static void display_set_off(bool off)
 {
-    lv_obj_t *msgbox = (lv_obj_t *)ev->user_data;
-    if (lv_event_get_code(ev) == LV_EVENT_VALUE_CHANGED) {
-        int btn_id = lv_msgbox_get_active_btn(msgbox);
-        if (btn_id == 0) {
-            const char *msg = "DESC\n";
-            uart_write_bytes(UART_NUM, msg, strlen(msg));
+    if (off == display_off)
+    {
+        return;
+    }
+    display_off = off;
+    if (off)
+    {
+        bsp_brightness_set_level(0);
+    }
+    else
+    {
+        last_touch_time = time(NULL);
+        bsp_brightness_set_level(last_brightness);
+    }
+}
+
+static void config_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK)
+    {
+        int32_t v = DEFAULT_IDLE_TIMEOUT_SEC;
+        if (nvs_get_i32(h, NVS_KEY_IDLE_TIMEOUT, &v) == ESP_OK)
+        {
+            if (v < 0) v = 0;
+            idle_timeout_sec = v;
         }
-        lv_msgbox_close_async(msgbox);
+        nvs_close(h);
+    }
+}
+
+static void config_save_idle_timeout(int32_t value)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK)
+    {
+        nvs_set_i32(h, NVS_KEY_IDLE_TIMEOUT, value);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void idle_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (display_off)
+    {
+        return;
+    }
+    if (idle_timeout_sec <= 0)
+    {
+        return;
+    }
+    if (last_touch_time == 0)
+    {
+        last_touch_time = time(NULL);
+        return;
+    }
+    if (time(NULL) - last_touch_time >= idle_timeout_sec)
+    {
+        display_set_off(true);
+    }
+}
+
+static void config_back_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lvgl_lock(-1))
+    {
+        if (main_screen != NULL)
+        {
+            lv_scr_load(main_screen);
+        }
+        lvgl_unlock();
+    }
+}
+
+static int32_t idle_index_for_value(int32_t value)
+{
+    int32_t idx = 0;
+    int32_t best = INT32_MAX;
+    for (int32_t i = 0; i < IDLE_OPTION_COUNT; i++)
+    {
+        int32_t d = idle_values[i] - value;
+        if (d < 0) d = -d;
+        if (d < best)
+        {
+            best = d;
+            idx = i;
+        }
+    }
+    return idx;
+}
+
+static void config_save_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lvgl_lock(-1))
+    {
+        int32_t value = idle_timeout_sec;
+        if (idle_roller)
+        {
+            uint32_t idx = lv_roller_get_selected(idle_roller);
+            if (idx < IDLE_OPTION_COUNT)
+            {
+                value = idle_values[idx];
+            }
+        }
+        if (value < 0) value = 0;
+        idle_timeout_sec = value;
+        config_save_idle_timeout(value);
+        last_touch_time = time(NULL);
+        if (main_screen != NULL)
+        {
+            lv_scr_load(main_screen);
+        }
+        lvgl_unlock();
     }
 }
 
@@ -374,9 +517,49 @@ static void desc_btn_cb(lv_event_t *e)
     (void)e;
     if (lvgl_lock(-1))
     {
-        static const char *btns[] = {"Yes", "No", ""};
-        lv_obj_t *msgbox = lv_msgbox_create(lv_scr_act(), "Send DESC to UART?", "Confirm?", btns, true);
-        lv_obj_add_event_cb(msgbox, msgbox_close_cb, LV_EVENT_VALUE_CHANGED, msgbox);
+        if (config_screen == NULL)
+        {
+            config_screen = lv_obj_create(NULL);
+            lv_obj_set_style_bg_color(config_screen, lv_color_black(), 0);
+            lv_obj_set_style_bg_opa(config_screen, LV_OPA_COVER, 0);
+
+            lv_obj_t *title = lv_label_create(config_screen);
+            lv_label_set_text(title, "Configuration");
+            lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
+
+            lv_obj_t *lbl = lv_label_create(config_screen);
+            lv_label_set_text(lbl, "Idle display off (sec):");
+            lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 10, 50);
+
+            idle_roller = lv_roller_create(config_screen);
+            lv_roller_set_options(idle_roller,
+                                  "Never\n5 s\n10 s\n15 s\n30 s\n60 s\n2 min\n5 min\n10 min\n30 min\n60 min",
+                                  LV_ROLLER_MODE_NORMAL);
+            lv_roller_set_visible_row_count(idle_roller, 4);
+            lv_obj_set_width(idle_roller, 120);
+            lv_obj_align(idle_roller, LV_ALIGN_TOP_LEFT, 10, 75);
+
+            lv_obj_t *btn_save = lv_btn_create(config_screen);
+            lv_obj_set_size(btn_save, 90, 30);
+            lv_obj_align(btn_save, LV_ALIGN_BOTTOM_LEFT, 10, -10);
+            lv_obj_t *save_lbl = lv_label_create(btn_save);
+            lv_label_set_text(save_lbl, "Save");
+            lv_obj_center(save_lbl);
+            lv_obj_add_event_cb(btn_save, config_save_cb, LV_EVENT_CLICKED, NULL);
+
+            lv_obj_t *btn_back = lv_btn_create(config_screen);
+            lv_obj_set_size(btn_back, 90, 30);
+            lv_obj_align(btn_back, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
+            lv_obj_t *back_lbl = lv_label_create(btn_back);
+            lv_label_set_text(back_lbl, "Back");
+            lv_obj_center(back_lbl);
+            lv_obj_add_event_cb(btn_back, config_back_cb, LV_EVENT_CLICKED, NULL);
+        }
+        else
+        {
+            lv_roller_set_selected(idle_roller, idle_index_for_value(idle_timeout_sec), LV_ANIM_OFF);
+        }
+        lv_scr_load(config_screen);
         lvgl_unlock();
     }
 }
@@ -449,7 +632,11 @@ void slider_event_cb(lv_event_t *e)
 
         lv_label_set_text_fmt(label_brightness, "%d %%", value);
         // bsp_lcd_brightness_set(value);
-        bsp_brightness_set_level(value);
+        last_brightness = value;
+        if (!display_off)
+        {
+            bsp_brightness_set_level(value);
+        }
         // 阻止事件向上传递
         lv_event_stop_bubbling(e);
     }
@@ -532,6 +719,7 @@ void lvgl_uart_ui_init(lv_obj_t *parent)
     lv_obj_set_style_pad_all(cont_scroll, 4, 0);
 
     lv_timer_create(time_update_timer_cb, 1000, NULL);
+    lv_timer_create(idle_timer_cb, 1000, NULL);
 }
 
 void uart_rx_task(void *arg)
@@ -640,12 +828,23 @@ int app_main(void){
     uart_init();
     setenv("TZ", "UTC-0", 1);
     tzset();
+
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND)
+    {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+    config_load();
+
     //sntp_setoperatingmode(SNTP_OPMODE_POLL);
     //sntp_setservername(0, "pool.ntp.org");
     //sntp_init();
     if (lvgl_lock(-1))
     {
-        lvgl_uart_ui_init(lv_scr_act());
+        main_screen = lv_scr_act();
+        lvgl_uart_ui_init(main_screen);
         lvgl_unlock();
     }
     xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
