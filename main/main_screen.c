@@ -178,7 +178,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_style_bg_color(btn_desc, lv_color_make(255, 0, 0), 0);
     lv_obj_t *btn_desc_label = lv_label_create(btn_desc);
     lv_obj_set_style_text_font(btn_desc_label, &lv_font_montserrat_14, 0);
-    lv_label_set_text(btn_desc_label, "DESC");
+    lv_label_set_text(btn_desc_label, "Config");
     lv_obj_center(btn_desc_label);
     lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
 
