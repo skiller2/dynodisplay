@@ -3470,8 +3470,7 @@ CONFIG_LV_OBJ_STYLE_CACHE=y
 # CONFIG_LV_USE_OBJ_PROPERTY is not set
 # default:
 # CONFIG_LV_USE_EXT_DATA is not set
-# default:
-# CONFIG_LV_USE_FLOAT is not set
+CONFIG_LV_USE_FLOAT=y
 # default:
 CONFIG_LV_USE_OBSERVER=y
 # default:
