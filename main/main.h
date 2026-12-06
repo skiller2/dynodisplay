@@ -5,6 +5,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
+#define DIAMETRO_M 0.043     // Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
+
+
 extern QueueHandle_t xQueueRPM;
 
 /* LVGL / display helpers shared across modules. */

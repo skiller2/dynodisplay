@@ -8,7 +8,6 @@
 #include "gauge_screen.h"
 
 #define RANURAS_DECODER 60.0 // is the number of pulses per revolution.
-#define DIAMETRO_M 0.043     // Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
 
 static const lv_coord_t rpm_chart_max = 60000;
 static const lv_coord_t torque_chart_max = 100;
