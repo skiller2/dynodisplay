@@ -1,9 +1,22 @@
 #ifndef MAIN_H_
 #define MAIN_H_
+#include <stdbool.h>
+#include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
 extern QueueHandle_t xQueueRPM;
+
+/* LVGL / display helpers shared across modules. */
+bool lvgl_lock(int timeout_ms);
+void lvgl_unlock(void);
+void bsp_brightness_set_level(int level);
+void display_set_off(bool off);
+void idle_timer_cb(void *timer);
+
+extern bool display_off;
+extern int last_brightness;
+extern time_t last_touch_time;
 
 typedef struct
 {

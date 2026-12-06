@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "counter.c"
+idf_component_register(SRCS "main_screen.c" "conf_screen.c" "main.c" "counter.c"
                     INCLUDE_DIRS "."
                     REQUIRES
                         esp_driver_gpio

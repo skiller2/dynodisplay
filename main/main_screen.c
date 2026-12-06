@@ -1,0 +1,275 @@
+#include <time.h>
+
+#include "lvgl.h"
+
+#include "main.h"
+#include "main_screen.h"
+#include "conf_screen.h"
+
+// drivetrain / decoder constants (from dyna.html reference)
+#define RANURAS_DECODER 60.0
+#define DIAMETRO_M 0.043
+
+// graph Y ranges
+static const lv_coord_t rpm_chart_max = 40000;
+static const lv_coord_t torque_chart_max = 20;
+static const lv_coord_t pot_chart_max = 60;
+
+static lv_obj_t *main_screen = NULL;
+
+lv_obj_t *label_brightness;
+lv_obj_t *cont_scroll;
+lv_obj_t *label_time;
+
+static lv_obj_t *chart_rpm;
+static lv_obj_t *chart_torque;
+static lv_obj_t *chart_pot;
+static lv_chart_series_t *ser_rpm;
+static lv_chart_series_t *ser_torque;
+static lv_chart_series_t *ser_pot;
+static lv_obj_t *label_maxvals;
+
+// measurement accumulators
+static uint32_t sample_count = 0;
+static double max_rpm = 0, max_torque = 0, max_pot = 0, max_kph = 0;
+
+static void time_update_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    time_t now = time(NULL);
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
+    if (label_time == NULL) {
+        return;
+    }
+    if (lvgl_lock(10))
+    {
+        char buf[16];
+        strftime(buf, sizeof(buf), "%H:%M:%S", &timeinfo);
+        lv_label_set_text(label_time, buf);
+        lvgl_unlock();
+    }
+}
+
+static void clear_display_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lvgl_lock(-1))
+    {
+        if (cont_scroll != NULL)
+        {
+            lv_obj_clean(cont_scroll);
+        }
+        if (chart_rpm != NULL && ser_rpm != NULL)
+        {
+            lv_chart_set_all_value(chart_rpm, ser_rpm, LV_CHART_POINT_NONE);
+        }
+        if (chart_torque != NULL && ser_torque != NULL)
+        {
+            lv_chart_set_all_value(chart_torque, ser_torque, LV_CHART_POINT_NONE);
+        }
+        if (chart_pot != NULL && ser_pot != NULL)
+        {
+            lv_chart_set_all_value(chart_pot, ser_pot, LV_CHART_POINT_NONE);
+        }
+        reset_measurements();
+        if (label_maxvals != NULL)
+        {
+            lv_label_set_text(label_maxvals, "Max: --");
+        }
+        lvgl_unlock();
+    }
+}
+
+void slider_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_VALUE_CHANGED)
+    {
+        // Get the current slider value
+        lv_obj_t *slider = lv_event_get_target(e);
+        int value = lv_slider_get_value(slider);
+        // printf("Slider value: %d\n", value);
+
+        lv_label_set_text_fmt(label_brightness, "%d %%", value);
+        // bsp_lcd_brightness_set(value);
+        last_brightness = value;
+        if (!display_off)
+        {
+            bsp_brightness_set_level(value);
+        }
+        // Prevent the event from bubbling up
+        lv_event_stop_bubbling(e);
+    }
+}
+
+void lvgl_brightness_ui_init(lv_obj_t *parent)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_set_size(obj, lv_pct(90), lv_pct(50));
+    lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0);
+    // Create the slider
+    lv_obj_t *slider = lv_slider_create(obj);
+
+    // Set the slider orientation to horizontal
+    lv_slider_set_range(slider, 1, 100);
+    lv_slider_set_value(slider, 80, LV_ANIM_OFF);
+
+    // Adjust the slider size and position
+    lv_obj_set_size(slider, lv_pct(90), 20);
+    lv_obj_align(slider, LV_ALIGN_CENTER, 0, 0);
+
+    lv_obj_set_style_pad_top(obj, 20, 0);
+    lv_obj_set_style_pad_bottom(obj, 20, 0);
+    // lv_obj_set_style_pad_left(parent, 50, 0);
+    // lv_obj_set_style_pad_right(parent, 50, 0);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    // Add an event callback (optional)
+    lv_obj_add_event_cb(slider, slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    label_brightness = lv_label_create(obj);
+    lv_label_set_text(label_brightness, "80%");
+    lv_obj_align(label_brightness, LV_ALIGN_TOP_MID, 0, 0);
+}
+
+static lv_obj_t *create_graph(lv_obj_t *parent, lv_coord_t y, const char *title,
+                              lv_color_t color, lv_coord_t maxv,
+                              lv_chart_series_t **out_series)
+{
+    lv_obj_t *lbl = lv_label_create(parent);
+    lv_label_set_text(lbl, title);
+    lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 2, y);
+
+    lv_obj_t *chart = lv_chart_create(parent);
+    lv_obj_set_size(chart, 236, 56);
+    lv_obj_align(chart, LV_ALIGN_TOP_LEFT, 2, y + 12);
+    lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(chart, 40);
+    lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, maxv);
+    lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_X, 0, 40);
+    *out_series = lv_chart_add_series(chart, color, LV_CHART_AXIS_PRIMARY_Y);
+    return chart;
+}
+
+static void desc_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    conf_screen_show();
+}
+
+void main_screen_init(lv_obj_t *screen)
+{
+    main_screen = screen;
+
+    label_time = lv_label_create(screen);
+    lv_obj_align(label_time, LV_ALIGN_TOP_RIGHT, -4, 2);
+    lv_label_set_text(label_time, "--:--:--");
+
+    lv_obj_t *btn_clear = lv_btn_create(screen);
+    lv_obj_set_size(btn_clear, 70, 25);
+    lv_obj_align(btn_clear, LV_ALIGN_TOP_LEFT, 2, 2);
+    lv_obj_t *btn_label = lv_label_create(btn_clear);
+    lv_label_set_text(btn_label, "Clear");
+    lv_obj_center(btn_label);
+    lv_obj_add_event_cb(btn_clear, clear_display_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *btn_desc = lv_btn_create(screen);
+    lv_obj_set_size(btn_desc, 70, 25);
+    lv_obj_align(btn_desc, LV_ALIGN_TOP_LEFT, 74, 2);
+    lv_obj_set_style_bg_color(btn_desc, lv_color_make(255, 0, 0), 0);
+    lv_obj_t *btn_desc_label = lv_label_create(btn_desc);
+    lv_label_set_text(btn_desc_label, "DESC");
+    lv_obj_center(btn_desc_label);
+    lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
+
+    chart_rpm = create_graph(screen, 28, "RPM", lv_palette_main(LV_PALETTE_ORANGE), rpm_chart_max, &ser_rpm);
+    chart_torque = create_graph(screen, 98, "TORQUE", lv_palette_main(LV_PALETTE_TEAL), torque_chart_max, &ser_torque);
+    chart_pot = create_graph(screen, 168, "POWER", lv_palette_main(LV_PALETTE_RED), pot_chart_max, &ser_pot);
+
+    label_maxvals = lv_label_create(screen);
+    lv_label_set_text(label_maxvals, "Max: --");
+    lv_obj_align(label_maxvals, LV_ALIGN_TOP_LEFT, 2, 238);
+
+    cont_scroll = lv_obj_create(screen);
+    lv_obj_set_size(cont_scroll, 236, 66);
+    lv_obj_align(cont_scroll, LV_ALIGN_TOP_LEFT, 2, 252);
+    lv_obj_set_flex_flow(cont_scroll, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(cont_scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(cont_scroll, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(cont_scroll, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_clear_flag(cont_scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_style_pad_row(cont_scroll, 3, 0);
+    lv_obj_set_style_pad_all(cont_scroll, 4, 0);
+
+    lv_timer_create(time_update_timer_cb, 1000, NULL);
+    lv_timer_create((lv_timer_cb_t)idle_timer_cb, 1000, NULL);
+}
+
+lv_obj_t *main_screen_get(void)
+{
+    return main_screen;
+}
+
+void main_screen_show(void)
+{
+    if (main_screen != NULL)
+    {
+        lv_scr_load(main_screen);
+    }
+}
+
+void reset_measurements(void)
+{
+    sample_count = 0;
+    max_rpm = 0;
+    max_torque = 0;
+    max_pot = 0;
+    max_kph = 0;
+}
+
+void freq_display_task(void *arg)
+{
+    (void)arg;
+    const double PI = 3.14159265358979323846;
+    sensor_data_t sd;
+    while (1)
+    {
+        if (xQueueReceive(xQueueRPM, &sd, pdMS_TO_TICKS(200)) == pdTRUE)
+        {
+            double rpm = (double)sd.counter * (1.0 / WINDOW_DURATION) * 60.0 / RANURAS_DECODER;
+            if (rpm < 0) rpm = 0;
+            double velang = 2.0 * PI * rpm / 60.0;
+            sample_count++;
+            double torque = velang / (WINDOW_DURATION * (double)sample_count) * cfg_moi / 1000.0;
+            double power = rpm * torque / 7127.0;
+            double kph = DIAMETRO_M * PI / 1000.0 * rpm * 60.0;
+
+            if (rpm > max_rpm) max_rpm = rpm;
+            if (torque > max_torque) max_torque = torque;
+            if (power > max_pot) max_pot = power;
+            if (kph > max_kph) max_kph = kph;
+
+            if (lvgl_lock(-1))
+            {
+                if (chart_rpm && ser_rpm)
+                    lv_chart_set_next_value(chart_rpm, ser_rpm,
+                        (lv_coord_t)(rpm > rpm_chart_max ? rpm_chart_max : rpm));
+                if (chart_torque && ser_torque)
+                    lv_chart_set_next_value(chart_torque, ser_torque,
+                        (lv_coord_t)(torque > torque_chart_max ? torque_chart_max : torque));
+                if (chart_pot && ser_pot)
+                    lv_chart_set_next_value(chart_pot, ser_pot,
+                        (lv_coord_t)(power > pot_chart_max ? pot_chart_max : power));
+
+                if (label_maxvals)
+                {
+                    int32_t max_motor_rpm = cfg_pinion > 0 ? (int32_t)(max_rpm * cfg_ring / cfg_pinion) : 0;
+                    lv_label_set_text_fmt(label_maxvals,
+                        "%drpm %.1fkmh %.2fNm %.2fHP",
+                        (int)max_motor_rpm, max_kph, max_torque, max_pot);
+                }
+                lvgl_unlock();
+            }
+        }
+    }
+}
