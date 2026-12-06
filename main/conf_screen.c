@@ -21,8 +21,8 @@ static lv_obj_t *idle_roller = NULL;
 
 int32_t idle_timeout_sec = DEFAULT_IDLE_TIMEOUT_SEC;
 
-int32_t cfg_pinion = 12;
-int32_t cfg_ring = 48;
+int32_t cfg_pinion_t = 12;
+int32_t cfg_spur_gear_t = 48;
 double cfg_moi = 0.0627148;
 
 static lv_obj_t *val_pinion = NULL;
@@ -43,15 +43,15 @@ static void config_load(void)
             if (v < 0) v = 0;
             idle_timeout_sec = v;
         }
-        int32_t p = cfg_pinion;
+        int32_t p = cfg_pinion_t;
         if (nvs_get_i32(h, NVS_KEY_PINION, &p) == ESP_OK && p > 0)
         {
-            cfg_pinion = p;
+            cfg_pinion_t = p;
         }
-        int32_t c = cfg_ring;
+        int32_t c = cfg_spur_gear_t;
         if (nvs_get_i32(h, NVS_KEY_RING, &c) == ESP_OK && c > 0)
         {
-            cfg_ring = c;
+            cfg_spur_gear_t = c;
         }
         int32_t m = (int32_t)(cfg_moi * 1000000.0);
         if (nvs_get_i32(h, NVS_KEY_MOI, &m) == ESP_OK && m >= 0)
@@ -68,8 +68,8 @@ static void config_save_all(void)
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK)
     {
         nvs_set_i32(h, NVS_KEY_IDLE_TIMEOUT, idle_timeout_sec);
-        nvs_set_i32(h, NVS_KEY_PINION, cfg_pinion);
-        nvs_set_i32(h, NVS_KEY_RING, cfg_ring);
+        nvs_set_i32(h, NVS_KEY_PINION, cfg_pinion_t);
+        nvs_set_i32(h, NVS_KEY_RING, cfg_spur_gear_t);
         nvs_set_i32(h, NVS_KEY_MOI, (int32_t)(cfg_moi * 1000000.0));
         nvs_commit(h);
         nvs_close(h);
@@ -91,11 +91,11 @@ static void config_update_value_labels(void)
 {
     if (val_pinion)
     {
-        lv_label_set_text_fmt(val_pinion, "%ld", (long)cfg_pinion);
+        lv_label_set_text_fmt(val_pinion, "%ld", (long)cfg_pinion_t);
     }
     if (val_ring)
     {
-        lv_label_set_text_fmt(val_ring, "%ld", (long)cfg_ring);
+        lv_label_set_text_fmt(val_ring, "%ld", (long)cfg_spur_gear_t);
     }
     if (val_moi)
     {
@@ -113,15 +113,15 @@ static void stepper_cb(lv_event_t *e)
     {
         if (param == 0)
         {
-            cfg_pinion += dir ? 1 : -1;
-            if (cfg_pinion < 1) cfg_pinion = 1;
-            if (cfg_pinion > 100) cfg_pinion = 100;
+            cfg_pinion_t += dir ? 1 : -1;
+            if (cfg_pinion_t < 1) cfg_pinion_t = 1;
+            if (cfg_pinion_t > 100) cfg_pinion_t = 100;
         }
         else if (param == 1)
         {
-            cfg_ring += dir ? 1 : -1;
-            if (cfg_ring < 1) cfg_ring = 1;
-            if (cfg_ring > 100) cfg_ring = 100;
+            cfg_spur_gear_t += dir ? 1 : -1;
+            if (cfg_spur_gear_t < 1) cfg_spur_gear_t = 1;
+            if (cfg_spur_gear_t > 100) cfg_spur_gear_t = 100;
         }
         else
         {

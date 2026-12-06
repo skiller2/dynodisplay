@@ -420,65 +420,6 @@ void task(void *param)
     }
 }
 
-void uart_rx_task(void *arg)
-{
-    uint8_t data[UART_BUF_SIZE];
-    char line[UART_BUF_SIZE];
-    size_t line_len = 0;
-
-    while (1)
-    {
-        int len = uart_read_bytes(UART_NUM, data, UART_BUF_SIZE - 1, pdMS_TO_TICKS(50));
-        if (len > 0)
-        {
-            for (int i = 0; i < len; i++)
-            {
-                char c = (char)data[i];
-                if (c == '\r' || c == '\n')
-                {
-                    if (line_len > 0)
-                    {
-                        line[line_len] = '\0';
-                        if (lvgl_lock(-1))
-                        {
-                            if (cont_scroll != NULL)
-                            {
-                                lv_obj_t *band = lv_obj_create(cont_scroll);
-                                lv_obj_set_width(band, LV_PCT(100));
-                                lv_obj_set_height(band, LV_SIZE_CONTENT);
-                                lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
-                                lv_obj_set_style_radius(band, 4, 0);
-                                lv_obj_set_style_pad_all(band, 4, 0);
-
-                                uint32_t r = (esp_random() % 156) + 50;
-                                uint32_t g = (esp_random() % 156) + 50;
-                                uint32_t bcol = (esp_random() % 156) + 50;
-                                lv_obj_set_style_bg_color(band, lv_color_make(r, g, bcol), 0);
-
-                                lv_obj_t *lbl = lv_label_create(band);
-                                lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
-                                lv_obj_set_width(lbl, LV_PCT(100));
-                                lv_label_set_text(lbl, line);
-
-                                lv_obj_scroll_to_view(band, LV_ANIM_ON);
-                            }
-                            lvgl_unlock();
-                        }
-                        line_len = 0;
-                    }
-                }
-                else
-                {
-                    if (line_len < (UART_BUF_SIZE - 1))
-                    {
-                        line[line_len++] = c;
-                    }
-                }
-            }
-        }
-    }
-}
-
 static void window_start_callback(void)
 {
   //   ESP_LOGI(TAG, "Begin sampling");
@@ -524,7 +465,6 @@ int app_main(void){
     xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
 
     xTaskCreatePinnedToCore(task, "bsp_lv_port_task", 1024 * 20, NULL, 5, NULL, 1);
-    xTaskCreate(uart_rx_task, "uart_rx_task", 1024 * 8, NULL, 10, NULL);
     xTaskCreate(freq_display_task, "freq_display_task", 1024 * 4, NULL, 10, NULL);
 
     frequency_count_configuration_t * config = calloc(1, sizeof(*config));

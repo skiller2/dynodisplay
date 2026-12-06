@@ -11,9 +11,9 @@
 #define DIAMETRO_M 0.043
 
 // graph Y ranges
-static const lv_coord_t rpm_chart_max = 40000;
-static const lv_coord_t torque_chart_max = 20;
-static const lv_coord_t pot_chart_max = 60;
+static const lv_coord_t rpm_chart_max = 60000;
+static const lv_coord_t torque_chart_max = 100;
+static const lv_coord_t pot_chart_max = 200;
 
 static lv_obj_t *main_screen = NULL;
 
@@ -27,7 +27,8 @@ static lv_obj_t *chart_pot;
 static lv_chart_series_t *ser_rpm;
 static lv_chart_series_t *ser_torque;
 static lv_chart_series_t *ser_pot;
-static lv_obj_t *label_maxvals;
+static lv_obj_t *label_max_col1;
+static lv_obj_t *label_max_col2;
 
 // measurement accumulators
 static uint32_t sample_count = 0;
@@ -73,9 +74,13 @@ static void clear_display_cb(lv_event_t *e)
             lv_chart_set_all_value(chart_pot, ser_pot, LV_CHART_POINT_NONE);
         }
         reset_measurements();
-        if (label_maxvals != NULL)
+        if (label_max_col1 != NULL)
         {
-            lv_label_set_text(label_maxvals, "Max: --");
+            lv_label_set_text(label_max_col1, "--");
+        }
+        if (label_max_col2 != NULL)
+        {
+            lv_label_set_text(label_max_col2, "--");
         }
         lvgl_unlock();
     }
@@ -186,20 +191,23 @@ void main_screen_init(lv_obj_t *screen)
     chart_torque = create_graph(screen, 98, "TORQUE", lv_palette_main(LV_PALETTE_TEAL), torque_chart_max, &ser_torque);
     chart_pot = create_graph(screen, 168, "POWER", lv_palette_main(LV_PALETTE_RED), pot_chart_max, &ser_pot);
 
-    label_maxvals = lv_label_create(screen);
-    lv_label_set_text(label_maxvals, "Max: --");
-    lv_obj_align(label_maxvals, LV_ALIGN_TOP_LEFT, 2, 238);
+    label_max_col1 = lv_label_create(screen);
+    lv_obj_set_width(label_max_col1, 112);
+    lv_obj_set_height(label_max_col1, LV_SIZE_CONTENT);
+    lv_obj_align(label_max_col1, LV_ALIGN_TOP_LEFT, 2, 238);
+    lv_obj_set_style_text_font(label_max_col1, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_align(label_max_col1, LV_TEXT_ALIGN_LEFT, 0);
+    lv_label_set_long_mode(label_max_col1, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(label_max_col1, "--");
 
-    cont_scroll = lv_obj_create(screen);
-    lv_obj_set_size(cont_scroll, 236, 66);
-    lv_obj_align(cont_scroll, LV_ALIGN_TOP_LEFT, 2, 252);
-    lv_obj_set_flex_flow(cont_scroll, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(cont_scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_scroll_dir(cont_scroll, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(cont_scroll, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_clear_flag(cont_scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_style_pad_row(cont_scroll, 3, 0);
-    lv_obj_set_style_pad_all(cont_scroll, 4, 0);
+    label_max_col2 = lv_label_create(screen);
+    lv_obj_set_width(label_max_col2, 112);
+    lv_obj_set_height(label_max_col2, LV_SIZE_CONTENT);
+    lv_obj_align(label_max_col2, LV_ALIGN_TOP_LEFT, 122, 238);
+    lv_obj_set_style_text_font(label_max_col2, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_align(label_max_col2, LV_TEXT_ALIGN_LEFT, 0);
+    lv_label_set_long_mode(label_max_col2, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(label_max_col2, "--");
 
     lv_timer_create(time_update_timer_cb, 1000, NULL);
     lv_timer_create((lv_timer_cb_t)idle_timer_cb, 1000, NULL);
@@ -261,12 +269,15 @@ void freq_display_task(void *arg)
                     lv_chart_set_next_value(chart_pot, ser_pot,
                         (lv_coord_t)(power > pot_chart_max ? pot_chart_max : power));
 
-                if (label_maxvals)
+                if (label_max_col1 && label_max_col2)
                 {
-                    int32_t max_motor_rpm = cfg_pinion > 0 ? (int32_t)(max_rpm * cfg_ring / cfg_pinion) : 0;
-                    lv_label_set_text_fmt(label_maxvals,
-                        "%drpm %.1fkmh %.2fNm %.2fHP",
-                        (int)max_motor_rpm, max_kph, max_torque, max_pot);
+                    int32_t max_motor_rpm = cfg_pinion_t > 0 ? (int32_t)(max_rpm * cfg_spur_gear_t / cfg_pinion_t) : 0;
+                    lv_label_set_text_fmt(label_max_col1,
+                        "Max RPM Rolls: %.1f\nMax RPM Motor: %ld\nMax Km/h: %.1f",
+                        max_rpm, max_motor_rpm, max_kph);
+                    lv_label_set_text_fmt(label_max_col2,
+                        "Max Torque N/m: %.2f\nMax Power HP: %.2f",
+                        max_torque, max_pot);
                 }
                 lvgl_unlock();
             }

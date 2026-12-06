@@ -16,8 +16,8 @@ void conf_screen_show(void);
 
 /* Persisted drivetrain / idle configuration (owned by this module). */
 extern int32_t idle_timeout_sec;
-extern int32_t cfg_pinion;
-extern int32_t cfg_ring;
+extern int32_t cfg_pinion_t;
+extern int32_t cfg_spur_gear_t;
 extern double cfg_moi;
 
 #ifdef __cplusplus
