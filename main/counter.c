@@ -381,7 +381,40 @@ void frequency_count_task_function(void *pvParameter)
         sd.window_us =
             (uint32_t)llround(window_s * 1000000.0);
 
-        // Enviar incluso cuando RPM = 0
+        // Enviar incluso cuando RPM = 0, pero solo 10 ceros seguidos
+        static int zero_count = 0;
+
+        if (sd.counter == 0)
+        {
+            if (zero_count >= 10)
+            {
+                // Ya se enviaron 10 ceros; no enviar mas hasta que vuelva a contar
+                int64_t elapsed_us =
+                    esp_timer_get_time() - cycle_start;
+
+                int64_t remaining_us =
+                    period_us - elapsed_us;
+
+                if (remaining_us > 0)
+                {
+                    TickType_t ticks =
+                        pdMS_TO_TICKS(remaining_us / 1000);
+
+                    if (ticks > 0)
+                    {
+                        vTaskDelay(ticks);
+                    }
+                }
+                continue;
+            }
+
+            zero_count++;
+        }
+        else
+        {
+            zero_count = 0;
+        }
+
         if (xQueueSend(xQueueRPM, &sd, 0) != pdTRUE)
         {
             ESP_LOGW(TAG, "RPM queue full");
