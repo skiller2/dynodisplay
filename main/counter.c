@@ -13,7 +13,7 @@
 #include "driver/gpio.h"
 #include "counter.h"
 #include "main.h"
-#include <sys/time.h>
+#include "esp_timer.h"
 
 #define TAG "freq"
 
@@ -95,9 +95,7 @@ static esp_err_t init_pcnt(uint8_t gpio, pcnt_unit_handle_t *unit, pcnt_channel_
 
 uint32_t inline getMillis(void)
 {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    return (uint32_t)(esp_timer_get_time() / 1000ULL);
 }
 
 void frequency_count_task_function(void *pvParameter)
@@ -172,7 +170,7 @@ void frequency_count_task_function(void *pvParameter)
         if (count > 0) {
 //            uint32_t freq = (uint32_t)((double)count / cfg->sampling_window_seconds);
 //            ESP_LOGI(TAG, "cnt %4d, secs %f, frq %5d Hz", count, cfg->sampling_window_seconds, freq);
-            sd.counter = (uint32_t)count;
+            sd.counter = (uint32_t)count;  //contains pulses accumulated during that window.
             sd.stamp = getMillis();
             xQueueSend(xQueueRPM, &sd, 0);
 //            if (cfg->frequency_update_callback) cfg->frequency_update_callback((double)freq);

@@ -45,7 +45,7 @@ typedef struct
 // The filter is unsigned 10-bit, maximum value is 1023. Use full period of maximum frequency.
 // For higher expected frequencies, the sample period and filter must be reduced.
 
-#define WINDOW_DURATION 0.025  // seconds
+#define WINDOW_DURATION 0.025  // is in seconds.
 #define FILTER_LENGTH 1023  // APB @ 80MHz, limits to < 39,100 Hz
 
 #define MAX_FREQ_DISPLAY_HZ 40000  // maximum frequency shown on chart/label (uint32_t)

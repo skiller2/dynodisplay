@@ -7,8 +7,8 @@
 #include "conf_screen.h"
 
 
-#define RANURAS_DECODER 60.0
-#define DIAMETRO_M 0.043
+#define RANURAS_DECODER 60.0    // is the number of pulses per revolution.
+#define DIAMETRO_M 0.043  //Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
 
 
 static const lv_coord_t rpm_chart_max = 60000;
@@ -138,8 +138,8 @@ static lv_obj_t *create_graph(lv_obj_t *parent, lv_coord_t y, const char *title,
     lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 2, y);
 
     lv_obj_t *chart = lv_chart_create(parent);
-    lv_obj_set_size(chart, 236, 56);
-    lv_obj_align(chart, LV_ALIGN_TOP_LEFT, 2, y + 12);
+    lv_obj_set_size(chart, 236, 48);
+    lv_obj_align(chart, LV_ALIGN_TOP_LEFT, 2, y + 16);
     lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(chart, 40);
     lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, maxv);
@@ -190,7 +190,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_width(label_max_col1, 112);
     lv_obj_set_height(label_max_col1, LV_SIZE_CONTENT);
     lv_obj_align(label_max_col1, LV_ALIGN_TOP_LEFT, 2, 238);
-    lv_obj_set_style_text_font(label_max_col1, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(label_max_col1, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_align(label_max_col1, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(label_max_col1, LV_LABEL_LONG_WRAP);
     lv_label_set_text(label_max_col1, "--");
@@ -199,7 +199,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_width(label_max_col2, 112);
     lv_obj_set_height(label_max_col2, LV_SIZE_CONTENT);
     lv_obj_align(label_max_col2, LV_ALIGN_TOP_LEFT, 122, 238);
-    lv_obj_set_style_text_font(label_max_col2, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(label_max_col2, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_align(label_max_col2, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(label_max_col2, LV_LABEL_LONG_WRAP);
     lv_label_set_text(label_max_col2, "--");
@@ -239,13 +239,49 @@ void freq_display_task(void *arg)
     {
         if (xQueueReceive(xQueueRPM, &sd, pdMS_TO_TICKS(200)) == pdTRUE)
         {
-            double rpm = (double)sd.counter * (1.0 / WINDOW_DURATION) * 60.0 / RANURAS_DECODER;
+            static double previous_velang = 0.0;
+            static uint32_t previous_stamp = 0;
+            static bool have_previous = false;
+
+            double duration_s = WINDOW_DURATION;
+            if (have_previous) {
+                double measured = (double)(sd.stamp - previous_stamp) / 1000.0;
+                if (measured > 0.0) {
+                    duration_s = measured;
+                }
+            }
+
+            double rpm = (double)sd.counter * (1.0 / duration_s) * 60.0 / RANURAS_DECODER;
             if (rpm < 0) rpm = 0;
+
+            // Angular velocity (rad/s)
             double velang = 2.0 * PI * rpm / 60.0;
+
+            // Angular acceleration (rad/s²)
+            double acceleration = (velang - previous_velang) / duration_s;
+
             sample_count++;
-            double torque = velang / (WINDOW_DURATION * (double)sample_count) * cfg_moi / 1000.0;
-            double power = rpm * torque / 7127.0;
-            double kph = DIAMETRO_M * PI / 1000.0 * rpm * 60.0;
+//            double torque = velang / (WINDOW_DURATION * (double)sample_count) * cfg_moi / 1000.0;
+            // Torque (Nm)
+            double torque = (cfg_moi / 1000.0) * acceleration;
+
+            if (torque < 0.0)
+                torque = 0.0;
+
+            // Power (mechanical HP)
+            double power = torque * velang / 745.699872;
+
+            //double power = rpm * torque / 7127.0;  //Antes lo calculaba asi
+
+
+            // Roller surface speed (km/h)
+            double kph = DIAMETRO_M * PI * rpm * 0.06;            
+            // double kph = DIAMETRO_M * PI / 1000.0 * rpm * 60.0;  //Antes lo calculaba asi
+
+            // Save angular velocity and timestamp for next measurement
+            previous_velang = velang;
+            previous_stamp = sd.stamp;
+            have_previous = true;
 
             if (rpm > max_rpm) max_rpm = rpm;
             if (torque > max_torque) max_torque = torque;
