@@ -2,11 +2,16 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 #include "main.h"
 #include "main_screen.h"
 #include "gauge_screen.h"
+
+/* -------------------------------------------------------
+ * Configuration
+ * ------------------------------------------------------- */
 
 #define GAUGE_MAX          50000
 #define RED_ZONE_START     42000
@@ -16,14 +21,15 @@
 #define SCREEN_W           240
 #define SCREEN_H           320
 
-#define GAUGE_SIZE         170
-#define GAUGE_RADIUS       85
-#define NEEDLE_LENGTH      65
+#define GAUGE_SIZE         124
+#define GAUGE_RADIUS       62
+#define NEEDLE_LENGTH      48
+#define SCALE_RADIUS       45
 
-#define GAUGE_CENTER_X     120
+#define GAUGE_CENTER_X     (SCREEN_W / 2)
 
-#define RPM_CENTER_Y       112
-#define KPH_CENTER_Y       246
+#define RPM_CENTER_Y       100
+#define KPH_CENTER_Y       252
 
 #define GAUGE_START_ANGLE  180
 #define GAUGE_SWEEP        180
@@ -36,15 +42,17 @@
 #define COLOR_TEXT         lv_color_hex(0xFFFFFF)
 #define COLOR_MUTED        lv_color_hex(0x78889A)
 
-/*
- * DIAMETRO_M must be defined in your project.
- * It represents the wheel diameter in meters.
- */
 #ifndef DIAMETRO_M
-#error "Define DIAMETRO_M in meters before compiling gauge_screen.c"
+#error "Define DIAMETRO_M in meters"
 #endif
 
+#ifndef PI
 #define PI 3.14159265358979323846
+#endif
+
+/* -------------------------------------------------------
+ * Gauge structure
+ * ------------------------------------------------------- */
 
 typedef struct
 {
@@ -57,12 +65,17 @@ typedef struct
     lv_point_precise_t needle_points[2];
 
     int center_y;
+
     double max_value;
     double displayed_value;
 
     lv_color_t color;
 
 } gauge_t;
+
+/* -------------------------------------------------------
+ * Globals
+ * ------------------------------------------------------- */
 
 static lv_obj_t *gauge_screen = NULL;
 static lv_timer_t *update_timer = NULL;
@@ -99,7 +112,7 @@ static double rpm_to_kph(double rpm)
 }
 
 /* -------------------------------------------------------
- * Needle
+ * Needle update
  * ------------------------------------------------------- */
 
 static void update_needle(gauge_t *g, double value)
@@ -124,7 +137,7 @@ static void update_needle(gauge_t *g, double value)
 }
 
 /* -------------------------------------------------------
- * Arc
+ * Arc creation
  * ------------------------------------------------------- */
 
 static void create_arc(gauge_t *g, lv_obj_t *parent)
@@ -297,10 +310,12 @@ static void create_scale_labels(
         double rad = angle * PI / 180.0;
 
         int x =
-            GAUGE_CENTER_X + cos(rad) * 61;
+            GAUGE_CENTER_X +
+            cos(rad) * SCALE_RADIUS;
 
         int y =
-            g->center_y + sin(rad) * 61;
+            g->center_y +
+            sin(rad) * SCALE_RADIUS;
 
         lv_obj_t *label = lv_label_create(parent);
 
@@ -318,10 +333,12 @@ static void create_scale_labels(
             0
         );
 
+        lv_obj_update_layout(label);
+
         lv_obj_set_pos(
             label,
             x - lv_obj_get_width(label) / 2,
-            y - 8
+            y - lv_obj_get_height(label) / 2
         );
     }
 }
@@ -406,7 +423,45 @@ static void create_needle(gauge_t *g, lv_obj_t *parent)
 }
 
 /* -------------------------------------------------------
- * Value labels
+ * Gauge title
+ * ------------------------------------------------------- */
+
+static void create_gauge_title(
+    lv_obj_t *parent,
+    gauge_t *g,
+    const char *title)
+{
+    lv_obj_t *label = lv_label_create(parent);
+
+    lv_label_set_text(label, title);
+
+    lv_obj_set_style_text_font(
+        label,
+        &lv_font_montserrat_14,
+        0
+    );
+
+    lv_obj_set_style_text_color(
+        label,
+        g->color,
+        0
+    );
+
+    /*
+     * Same positioning for both gauges.
+     * Title remains above the gray arc.
+     */
+
+    lv_obj_align(
+        label,
+        LV_ALIGN_TOP_MID,
+        0,
+        g->center_y - GAUGE_RADIUS - 20
+    );
+}
+
+/* -------------------------------------------------------
+ * Digital value labels
  * ------------------------------------------------------- */
 
 static void create_value_label(
@@ -549,12 +604,13 @@ static void gauge_update_cb(lv_timer_t *timer)
 }
 
 /* -------------------------------------------------------
- * Back
+ * Back button
  * ------------------------------------------------------- */
 
 static void gauge_back_cb(lv_event_t *e)
 {
     (void)e;
+
     main_screen_show();
 }
 
@@ -608,45 +664,39 @@ void gauge_screen_show(void)
             LV_OBJ_FLAG_SCROLLABLE
         );
 
-        /* RPM gauge */
+        /* -----------------------------------------------
+         * Gauge configuration
+         * ----------------------------------------------- */
 
         rpm_gauge.center_y = RPM_CENTER_Y;
         rpm_gauge.max_value = GAUGE_MAX;
         rpm_gauge.displayed_value = 0;
         rpm_gauge.color = COLOR_CYAN;
 
-        /* Speed gauge */
-
         kph_gauge.center_y = KPH_CENTER_Y;
-        kph_gauge.max_value =
-            rpm_to_kph(GAUGE_MAX);
-
+        kph_gauge.max_value = rpm_to_kph(GAUGE_MAX);
         kph_gauge.displayed_value = 0;
         kph_gauge.color = COLOR_GREEN;
 
-        /* RPM title */
+        /* -----------------------------------------------
+         * RPM title
+         * ----------------------------------------------- */
 
-        lv_obj_t *title_rpm =
-            lv_label_create(gauge_screen);
-
-        lv_label_set_text(title_rpm, "TACHOMETER");
-
-        lv_obj_set_style_text_color(
-            title_rpm,
-            COLOR_CYAN,
-            0
+        create_gauge_title(
+            gauge_screen,
+            &rpm_gauge,
+            "TACHOMETER"
         );
 
-        lv_obj_align(
-            title_rpm,
-            LV_ALIGN_TOP_MID,
-            0,
-            4
+        /* -----------------------------------------------
+         * RPM gauge
+         * ----------------------------------------------- */
+
+        create_arc(
+            &rpm_gauge,
+            gauge_screen
         );
 
-        /* RPM */
-
-        create_arc(&rpm_gauge, gauge_screen);
         create_red_zone(gauge_screen);
 
         create_scale_labels(
@@ -657,7 +707,10 @@ void gauge_screen_show(void)
             "50k"
         );
 
-        create_needle(&rpm_gauge, gauge_screen);
+        create_needle(
+            &rpm_gauge,
+            gauge_screen
+        );
 
         create_value_label(
             &rpm_gauge,
@@ -665,12 +718,22 @@ void gauge_screen_show(void)
             "RPM"
         );
 
+        /* -----------------------------------------------
+         * Red zone label
+         * ----------------------------------------------- */
+
         rpm_gauge.zone_label =
             lv_label_create(gauge_screen);
 
         lv_label_set_text(
             rpm_gauge.zone_label,
             ""
+        );
+
+        lv_obj_set_style_text_font(
+            rpm_gauge.zone_label,
+            &lv_font_montserrat_14,
+            0
         );
 
         lv_obj_set_style_text_color(
@@ -683,32 +746,27 @@ void gauge_screen_show(void)
             rpm_gauge.zone_label,
             LV_ALIGN_TOP_MID,
             0,
-            151
+            149
         );
 
-        /* Speed title */
+        /* -----------------------------------------------
+         * SPEED title
+         * ----------------------------------------------- */
 
-        lv_obj_t *title_kph =
-            lv_label_create(gauge_screen);
-
-        lv_label_set_text(title_kph, "SPEED");
-
-        lv_obj_set_style_text_color(
-            title_kph,
-            COLOR_GREEN,
-            0
+        create_gauge_title(
+            gauge_screen,
+            &kph_gauge,
+            "SPEED"
         );
 
-        lv_obj_align(
-            title_kph,
-            LV_ALIGN_TOP_MID,
-            0,
-            164
+        /* -----------------------------------------------
+         * SPEED gauge
+         * ----------------------------------------------- */
+
+        create_arc(
+            &kph_gauge,
+            gauge_screen
         );
-
-        /* Speed */
-
-        create_arc(&kph_gauge, gauge_screen);
 
         char mid_text[16];
         char max_text[16];
@@ -735,7 +793,10 @@ void gauge_screen_show(void)
             max_text
         );
 
-        create_needle(&kph_gauge, gauge_screen);
+        create_needle(
+            &kph_gauge,
+            gauge_screen
+        );
 
         create_value_label(
             &kph_gauge,
@@ -743,7 +804,9 @@ void gauge_screen_show(void)
             "km/h"
         );
 
-        /* Back button */
+        /* -----------------------------------------------
+         * Back button
+         * ----------------------------------------------- */
 
         lv_obj_t *btn =
             lv_button_create(gauge_screen);
@@ -763,12 +826,19 @@ void gauge_screen_show(void)
             0
         );
 
-        lv_obj_set_style_radius(btn, 6, 0);
+        lv_obj_set_style_radius(
+            btn,
+            6,
+            0
+        );
 
         lv_obj_t *btn_label =
             lv_label_create(btn);
 
-        lv_label_set_text(btn_label, "Back");
+        lv_label_set_text(
+            btn_label,
+            "Back"
+        );
 
         lv_obj_center(btn_label);
 
@@ -779,7 +849,9 @@ void gauge_screen_show(void)
             NULL
         );
 
-        /* Timer */
+        /* -----------------------------------------------
+         * Update timer
+         * ----------------------------------------------- */
 
         update_timer = lv_timer_create(
             gauge_update_cb,
