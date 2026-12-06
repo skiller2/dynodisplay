@@ -22,9 +22,9 @@
 
 #define CHART_POINTS 40
 
-#define RPM_CHART_MAX    60000
+#define RPM_CHART_MAX 60000
 #define TORQUE_CHART_MAX 100
-#define POWER_CHART_MAX  200
+#define POWER_CHART_MAX 200
 
 #define PI_VALUE 3.14159265358979323846
 #define HP_WATTS 745.699872
@@ -33,35 +33,37 @@
  * Colors
  * ------------------------------------------------------- */
 
-#define COLOR_BG       lv_color_hex(0x080D16)
-#define COLOR_CARD     lv_color_hex(0x141E2C)
-#define COLOR_BUTTON   lv_color_hex(0x263344)
-#define COLOR_BORDER   lv_color_hex(0x344458)
+#define COLOR_BG      lv_color_hex(0x080D16)
+#define COLOR_CARD    lv_color_hex(0x141E2C)
+#define COLOR_BUTTON  lv_color_hex(0x263344)
+#define COLOR_BORDER  lv_color_hex(0x344458)
 
-#define COLOR_CYAN     lv_color_hex(0x00D9FF)
-#define COLOR_GREEN    lv_color_hex(0x00FFAA)
-#define COLOR_ORANGE   lv_color_hex(0xFFAA33)
-#define COLOR_RED      lv_color_hex(0xFF354A)
+#define COLOR_CYAN    lv_color_hex(0x00D9FF)
+#define COLOR_GREEN   lv_color_hex(0x00FFAA)
+#define COLOR_ORANGE  lv_color_hex(0xFFAA33)
+#define COLOR_RED     lv_color_hex(0xFF354A)
 
-#define COLOR_TEXT     lv_color_hex(0xFFFFFF)
-#define COLOR_MUTED    lv_color_hex(0x78889A)
+#define COLOR_TEXT    lv_color_hex(0xFFFFFF)
+#define COLOR_MUTED   lv_color_hex(0x78889A)
 
 /* -------------------------------------------------------
  * Landscape layout
  * ------------------------------------------------------- */
 
-#define HEADER_H 32
+#define CHART_X 4
+#define CHART_W 274
+#define CHART_H 58
 
-#define CHART_X 8
-#define CHART_W 304
-#define CHART_H 32
+#define RPM_Y 4
+#define TORQUE_Y 66
+#define POWER_Y 128
 
-#define RPM_Y    34
-#define TORQUE_Y 88
-#define POWER_Y  142
+#define STATS_Y 190
+#define STATS_H 46
 
-#define STATS_Y 196
-#define STATS_H 40
+#define TOOLBAR_X 282
+#define TOOLBAR_W 34
+#define TOOLBAR_BTN_H 34
 
 /* -------------------------------------------------------
  * Globals
@@ -113,17 +115,8 @@ static lv_obj_t *create_label(
 
     lv_label_set_text(label, text);
 
-    lv_obj_set_style_text_font(
-        label,
-        font,
-        0
-    );
-
-    lv_obj_set_style_text_color(
-        label,
-        color,
-        0
-    );
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, color, 0);
 
     return label;
 }
@@ -147,41 +140,13 @@ static lv_obj_t *create_button(
     lv_obj_set_pos(btn, x, y);
     lv_obj_set_size(btn, w, h);
 
-    lv_obj_set_style_bg_color(
-        btn,
-        bg,
-        0
-    );
+    lv_obj_set_style_bg_color(btn, bg, 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
 
-    lv_obj_set_style_bg_opa(
-        btn,
-        LV_OPA_COVER,
-        0
-    );
-
-    lv_obj_set_style_radius(
-        btn,
-        6,
-        0
-    );
-
-    lv_obj_set_style_border_width(
-        btn,
-        0,
-        0
-    );
-
-    lv_obj_set_style_shadow_width(
-        btn,
-        0,
-        0
-    );
-
-    lv_obj_set_style_pad_all(
-        btn,
-        0,
-        0
-    );
+    lv_obj_set_style_radius(btn, 6, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_pad_all(btn, 0, 0);
 
     lv_obj_set_style_bg_opa(
         btn,
@@ -217,49 +182,22 @@ static lv_obj_t *create_card(
     lv_obj_set_pos(card, x, y);
     lv_obj_set_size(card, w, h);
 
-    lv_obj_set_style_bg_color(
-        card,
-        COLOR_CARD,
-        0
-    );
+    lv_obj_set_style_bg_color(card, COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 
-    lv_obj_set_style_bg_opa(
-        card,
-        LV_OPA_COVER,
-        0
-    );
+    lv_obj_set_style_radius(card, 8, 0);
 
-    lv_obj_set_style_radius(
-        card,
-        8,
-        0
-    );
+    lv_obj_set_style_border_color(card, COLOR_BORDER, 0);
+    lv_obj_set_style_border_width(card, 1, 0);
 
-    lv_obj_set_style_border_color(
-        card,
-        COLOR_BORDER,
-        0
-    );
-
-    lv_obj_set_style_border_width(
-        card,
-        1,
-        0
-    );
-
-    lv_obj_set_style_pad_all(
-        card,
-        0,
-        0
-    );
-
+    lv_obj_set_style_pad_all(card, 0, 0);
     lv_obj_set_scrollable(card, false);
 
     return card;
 }
 
 /* -------------------------------------------------------
- * Chart creation
+ * Chart creation with watermark
  * ------------------------------------------------------- */
 
 static lv_obj_t *create_graph(
@@ -271,89 +209,35 @@ static lv_obj_t *create_graph(
     int32_t max_value,
     lv_chart_series_t **out_series)
 {
-    /* Section title */
-
-    lv_obj_t *label = create_label(
-        parent,
-        title,
-        &lv_font_montserrat_12,
-        color
-    );
-
-    lv_obj_set_pos(
-        label,
-        CHART_X + 2,
-        y
-    );
-
-    /* Unit label */
-
-    lv_obj_t *unit_label = create_label(
-        parent,
-        unit,
-        &lv_font_montserrat_12,
-        COLOR_MUTED
-    );
-
-    lv_obj_align(
-        unit_label,
-        LV_ALIGN_TOP_RIGHT,
-        -10,
-        y
-    );
-
-    /* Chart */
-
     lv_obj_t *chart = lv_chart_create(parent);
 
-    lv_obj_set_pos(
-        chart,
-        CHART_X,
-        y + 17
-    );
+    lv_obj_set_pos(chart, CHART_X, y);
+    lv_obj_set_size(chart, CHART_W, CHART_H);
 
-    lv_obj_set_size(
-        chart,
-        CHART_W,
-        CHART_H
-    );
-
-    /* Chart appearance */
+    /* Background */
 
     lv_obj_set_style_bg_color(
-        chart,
-        COLOR_CARD,
-        LV_PART_MAIN
+        chart, COLOR_CARD, LV_PART_MAIN
     );
 
     lv_obj_set_style_bg_opa(
-        chart,
-        LV_OPA_COVER,
-        LV_PART_MAIN
+        chart, LV_OPA_COVER, LV_PART_MAIN
     );
 
     lv_obj_set_style_border_color(
-        chart,
-        COLOR_BORDER,
-        LV_PART_MAIN
+        chart, COLOR_BORDER, LV_PART_MAIN
     );
 
     lv_obj_set_style_border_width(
-        chart,
-        1,
-        LV_PART_MAIN
+        chart, 1, LV_PART_MAIN
     );
 
     lv_obj_set_style_radius(
-        chart,
-        6,
-        LV_PART_MAIN
+        chart, 6, LV_PART_MAIN
     );
 
     lv_obj_set_style_pad_all(
-        chart,
-        4,
-        LV_PART_MAIN
+        chart, 4, LV_PART_MAIN
     );
 
     /* Chart configuration */
@@ -375,7 +259,7 @@ static lv_obj_t *create_graph(
         max_value
     );
 
-    /* Minimal grid */
+    /* Grid */
 
     lv_chart_set_div_line_count(
         chart,
@@ -401,7 +285,7 @@ static lv_obj_t *create_graph(
         LV_PART_MAIN
     );
 
-    /* Series line */
+    /* Series appearance */
 
     lv_obj_set_style_line_width(
         chart,
@@ -440,11 +324,83 @@ static lv_obj_t *create_graph(
         LV_CHART_POINT_NONE
     );
 
+    /* Watermark */
+
+    lv_obj_t *watermark = lv_label_create(chart);
+
+    lv_label_set_text(
+        watermark,
+        title
+    );
+
+    lv_obj_set_style_text_font(
+        watermark,
+        &lv_font_montserrat_20,
+        0
+    );
+
+    lv_obj_set_style_text_color(
+        watermark,
+        color,
+        0
+    );
+
+    lv_obj_set_style_text_opa(
+        watermark,
+        LV_OPA_30,
+        0
+    );
+
+    lv_obj_align(
+        watermark,
+        LV_ALIGN_LEFT_MID,
+        10,
+        0
+    );
+
+    lv_obj_remove_flag(
+        watermark,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
+    /* Unit label */
+
+    lv_obj_t *unit_label = lv_label_create(chart);
+
+    lv_label_set_text(
+        unit_label,
+        unit
+    );
+
+    lv_obj_set_style_text_font(
+        unit_label,
+        &lv_font_montserrat_12,
+        0
+    );
+
+    lv_obj_set_style_text_color(
+        unit_label,
+        COLOR_MUTED,
+        0
+    );
+
+    lv_obj_align(
+        unit_label,
+        LV_ALIGN_TOP_RIGHT,
+        -8,
+        4
+    );
+
+    lv_obj_remove_flag(
+        unit_label,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
     return chart;
 }
 
 /* -------------------------------------------------------
- * Chart update helper
+ * Chart update
  * ------------------------------------------------------- */
 
 static void chart_add_value(
@@ -522,20 +478,17 @@ static void time_update_timer_cb(lv_timer_t *timer)
         return;
 
     time_t now = time(NULL);
-
     struct tm timeinfo;
 
-    localtime_r(
-        &now,
-        &timeinfo
-    );
+    if (localtime_r(&now, &timeinfo) == NULL)
+        return;
 
     char buffer[16];
 
     strftime(
         buffer,
         sizeof(buffer),
-        "%H:%M:%S",
+        "%H:%M",
         &timeinfo
     );
 
@@ -758,29 +711,30 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
 static void config_btn_cb(lv_event_t *e)
 {
     (void)e;
-
     conf_screen_show();
 }
 
 static void gauge_btn_cb(lv_event_t *e)
 {
     (void)e;
-
     gauge_screen_show();
 }
 
 /* -------------------------------------------------------
- * Header
+ * Right toolbar
  * ------------------------------------------------------- */
 
 static void create_header(lv_obj_t *parent)
 {
     lv_obj_t *btn_clear = create_button(
         parent,
-        "Clear",
-        8, 3, 65, 26,
+        LV_SYMBOL_TRASH,
+        TOOLBAR_X,
+        4,
+        TOOLBAR_W,
+        TOOLBAR_BTN_H,
         COLOR_BUTTON,
-        COLOR_TEXT
+        COLOR_RED
     );
 
     lv_obj_add_event_cb(
@@ -792,8 +746,11 @@ static void create_header(lv_obj_t *parent)
 
     lv_obj_t *btn_config = create_button(
         parent,
-        "Config",
-        79, 3, 65, 26,
+        LV_SYMBOL_SETTINGS,
+        TOOLBAR_X,
+        44,
+        TOOLBAR_W,
+        TOOLBAR_BTN_H,
         COLOR_BUTTON,
         COLOR_CYAN
     );
@@ -807,8 +764,11 @@ static void create_header(lv_obj_t *parent)
 
     lv_obj_t *btn_gauge = create_button(
         parent,
-        "Gauge",
-        150, 3, 65, 26,
+        LV_SYMBOL_IMAGE,
+        TOOLBAR_X,
+        84,
+        TOOLBAR_W,
+        TOOLBAR_BTN_H,
         COLOR_BUTTON,
         COLOR_GREEN
     );
@@ -822,16 +782,26 @@ static void create_header(lv_obj_t *parent)
 
     label_time = create_label(
         parent,
-        "--:--:--",
+        "--:--",
         &lv_font_montserrat_12,
         COLOR_MUTED
     );
 
-    lv_obj_align(
+    lv_obj_set_pos(
         label_time,
-        LV_ALIGN_TOP_RIGHT,
-        -8,
-        9
+        TOOLBAR_X,
+        142
+    );
+
+    lv_obj_set_width(
+        label_time,
+        TOOLBAR_W
+    );
+
+    lv_obj_set_style_text_align(
+        label_time,
+        LV_TEXT_ALIGN_CENTER,
+        0
     );
 }
 
@@ -865,8 +835,16 @@ static void create_statistics(lv_obj_t *parent)
         COLOR_TEXT
     );
 
-    lv_obj_set_pos(label_max_col1, 48, 4);
-    lv_obj_set_width(label_max_col1, 125);
+    lv_obj_set_pos(
+        label_max_col1,
+        48,
+        4
+    );
+
+    lv_obj_set_width(
+        label_max_col1,
+        105
+    );
 
     lv_label_set_long_mode(
         label_max_col1,
@@ -880,8 +858,16 @@ static void create_statistics(lv_obj_t *parent)
         COLOR_TEXT
     );
 
-    lv_obj_set_pos(label_max_col2, 178, 4);
-    lv_obj_set_width(label_max_col2, 120);
+    lv_obj_set_pos(
+        label_max_col2,
+        156,
+        4
+    );
+
+    lv_obj_set_width(
+        label_max_col2,
+        112
+    );
 
     lv_label_set_long_mode(
         label_max_col2,
@@ -896,8 +882,6 @@ static void create_statistics(lv_obj_t *parent)
 void main_screen_init(lv_obj_t *screen)
 {
     main_screen = screen;
-
-    /* Background */
 
     lv_obj_set_style_bg_color(
         screen,
@@ -925,7 +909,7 @@ void main_screen_init(lv_obj_t *screen)
 
     lv_obj_set_scrollable(screen, false);
 
-    /* Header */
+    /* Right toolbar */
 
     create_header(screen);
 
@@ -1048,8 +1032,6 @@ void freq_display_task(void *arg)
             continue;
         }
 
-        /* Validate sampling window */
-
         if (sd.window_us == 0)
             continue;
 
@@ -1136,8 +1118,6 @@ void freq_display_task(void *arg)
 
             if (kph > max_kph)
                 max_kph = kph;
-
-            /* Update charts only when visible */
 
             if (lv_screen_active() == main_screen)
             {
