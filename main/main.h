@@ -15,7 +15,6 @@ typedef struct
 
 #define GPIO_SIGNAL_INPUT (GPIO_NUM_9)  //GPIO number (IOxx) from which to read frequency signal.
 #define GPIO_RMT_GATE     (GPIO_NUM_17) //GPIO number (IOxx) which is used internally to provide the pulse counter with a sampling window
-#define GPIO_LED          (2) //CONFIG_LED_GPIO)
 
 // internal signals for GPIO constant levels
 #define GPIO_CONSTANT_LOW   0x30
@@ -35,6 +34,8 @@ typedef struct
 
 #define WINDOW_DURATION 0.025  // seconds
 #define FILTER_LENGTH 1023  // APB @ 80MHz, limits to < 39,100 Hz
+
+#define MAX_FREQ_DISPLAY_HZ 40000  // maximum frequency shown on chart/label (uint32_t)
 
 
 // suitable up to 16,383.5 Hz

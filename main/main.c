@@ -88,6 +88,8 @@ lv_obj_t *label_time;
 static lv_obj_t *freq_chart;
 static lv_chart_series_t *freq_series;
 static lv_obj_t *freq_value_label;
+// lv_coord_t is int16_t by default; clamp chart max to fit
+static const lv_coord_t freq_chart_max = MAX_FREQ_DISPLAY_HZ > 32000 ? 32000 : (lv_coord_t)MAX_FREQ_DISPLAY_HZ;
 
 
 
@@ -514,7 +516,7 @@ void lvgl_uart_ui_init(lv_obj_t *parent)
     lv_obj_align(freq_chart, LV_ALIGN_TOP_LEFT, 2, 55);
     lv_chart_set_type(freq_chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(freq_chart, 40);
-    lv_chart_set_range(freq_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 20000);
+    lv_chart_set_range(freq_chart, LV_CHART_AXIS_PRIMARY_Y, 0, freq_chart_max);
     lv_chart_set_range(freq_chart, LV_CHART_AXIS_PRIMARY_X, 0, 40);
     freq_series = lv_chart_add_series(freq_chart, lv_palette_main(LV_PALETTE_ORANGE), LV_CHART_AXIS_PRIMARY_Y);
 
@@ -601,13 +603,13 @@ static void freq_display_task(void *arg)
         {
             double freq = (double)sd.counter / WINDOW_DURATION;
             if (freq < 0) freq = 0;
-            if (freq > 20000) freq = 20000;
+            if (freq > MAX_FREQ_DISPLAY_HZ) freq = MAX_FREQ_DISPLAY_HZ;
             if (lvgl_lock(-1))
             {
                 if (freq_chart)
-                    lv_chart_set_next_value(freq_chart, freq_series, (lv_coord_t)freq);
+                    lv_chart_set_next_value(freq_chart, freq_series, (lv_coord_t)(freq > freq_chart_max ? freq_chart_max : freq));
                 if (freq_value_label)
-                    lv_label_set_text_fmt(freq_value_label, "Freq: %.0f Hz", freq);
+                    lv_label_set_text_fmt(freq_value_label, "Freq: %d Hz", (int)freq);
                 lvgl_unlock();
             }
         }
