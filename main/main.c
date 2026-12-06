@@ -37,7 +37,7 @@
 
 #define EXAMPLE_SPI_HOST SPI2_HOST
 
-#define EXAMPLE_I2C_NUM 0 // I2C number
+#define EXAMPLE_I2C_NUM 0
 #define EXAMPLE_PIN_NUM_I2C_SDA 48
 #define EXAMPLE_PIN_NUM_I2C_SCL 47
 
@@ -64,17 +64,17 @@
 #define LCD_BL_LEDC_MODE LEDC_LOW_SPEED_MODE
 
 #define LCD_BL_LEDC_CHANNEL LEDC_CHANNEL_0
-#define LCD_BL_LEDC_DUTY_RES LEDC_TIMER_10_BIT // Set duty resolution to 13 bits
-#define LCD_BL_LEDC_DUTY (1024)                // Set duty to 50%. (2 ** 13) * 50% = 4096
-#define LCD_BL_LEDC_FREQUENCY (10000)          // Frequency in Hertz. Set frequency at 5 kHz
+#define LCD_BL_LEDC_DUTY_RES LEDC_TIMER_10_BIT
+#define LCD_BL_LEDC_DUTY (1024)
+#define LCD_BL_LEDC_FREQUENCY (10000)
 
 #define EXAMPLE_LVGL_TICK_PERIOD_MS 2
 #define EXAMPLE_LVGL_TASK_MAX_DELAY_MS 500
 #define EXAMPLE_LVGL_TASK_MIN_DELAY_MS 1
 
 static const char *TAG = "dyno";
-static lv_indev_drv_t indev_drv; // Input device driver (Touch)
-static lv_disp_drv_t disp_drv;   /*Descriptor of a display driver*/
+static lv_indev_t *indev = NULL;
+static lv_display_t *display = NULL;
 static SemaphoreHandle_t lvgl_api_mux = NULL;
 
 esp_lcd_panel_handle_t panel_handle;
@@ -89,8 +89,6 @@ time_t last_touch_time = 0;
 
 bool lvgl_lock(int timeout_ms)
 {
-    // Convert timeout in milliseconds to FreeRTOS ticks
-    // If `timeout_ms` is set to -1, the program will block until the condition is met
     const TickType_t timeout_ticks = (timeout_ms == -1) ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
     return xSemaphoreTakeRecursive(lvgl_api_mux, timeout_ticks) == pdTRUE;
 }
@@ -102,34 +100,32 @@ void lvgl_unlock(void)
 
 static bool example_notify_lvgl_flush_ready(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_io_event_data_t *edata, void *user_ctx)
 {
-    lv_disp_flush_ready(&disp_drv);
+    lv_display_flush_ready(display);
     return false;
 }
 
 static void example_increase_lvgl_tick(void *arg)
 {
-    /* Tell LVGL how many milliseconds has elapsed */
+    (void)arg;
     lv_tick_inc(EXAMPLE_LVGL_TICK_PERIOD_MS);
 }
 
-static void example_lvgl_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_map)
+static void example_lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *color_map)
 {
     int offsetx1 = area->x1;
     int offsetx2 = area->x2;
     int offsety1 = area->y1;
     int offsety2 = area->y2;
-    // copy a buffer's content to a specific area of the display
 
     esp_lcd_panel_draw_bitmap(panel_handle, offsetx1, offsety1, offsetx2 + 1, offsety2 + 1, color_map);
 }
 
-static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
+static void example_lvgl_touch_cb(lv_indev_t *drv, lv_indev_data_t *data)
 {
     uint16_t touchpad_x[1] = {0};
     uint16_t touchpad_y[1] = {0};
     uint8_t touchpad_cnt = 0;
     esp_lcd_touch_read_data(tp);
-    /* Get coordinates */
     bool touchpad_pressed = esp_lcd_touch_get_coordinates(tp, touchpad_x, touchpad_y, NULL, &touchpad_cnt, 1);
 
     if (touchpad_pressed && touchpad_cnt > 0)
@@ -151,54 +147,22 @@ static void example_lvgl_touch_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
 
 void lv_port_disp_init(void)
 {
-    static lv_disp_draw_buf_t draw_buf;
     lv_color_t *buf1 = heap_caps_malloc(EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
     assert(buf1);
     lv_color_t *buf2 = heap_caps_malloc(EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES * sizeof(lv_color_t), MALLOC_CAP_SPIRAM);
     assert(buf2);
-    lv_disp_draw_buf_init(&draw_buf, buf1, buf2,
-                          EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES); /*Initialize the display buffer*/
 
-    /*-----------------------------------
-     * Register the display in LVGL
-     *----------------------------------*/
-
-    lv_disp_drv_init(&disp_drv); /*Basic initialization*/
-
-    /*Set up the functions to access to your display*/
-
-    /*Set the resolution of the display*/
-    disp_drv.hor_res = EXAMPLE_LCD_H_RES;
-    disp_drv.ver_res = EXAMPLE_LCD_V_RES;
-
-    /*Used to copy the buffer's content to the display*/
-    disp_drv.flush_cb = example_lvgl_flush_cb;
-
-    /*Set a display buffer*/
-    disp_drv.draw_buf = &draw_buf;
-
-    /*Required for Example 3)*/
-    disp_drv.full_refresh = 1;
-    // disp_drv.direct_mode = 1;
-
-    /* Fill a memory array with a color if you have GPU.
-     * Note that, in lv_conf.h you can enable GPUs that has built-in support in LVGL.
-     * But if you have a different GPU you can use with this callback.*/
-    // disp_drv.gpu_fill_cb = gpu_fill;
-
-    /*Finally register the driver*/
-    lv_disp_drv_register(&disp_drv);
+    display = lv_display_create(EXAMPLE_LCD_H_RES, EXAMPLE_LCD_V_RES);
+    lv_display_set_flush_cb(display, example_lvgl_flush_cb);
+    lv_display_set_buffers(display, buf1, buf2, EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES * sizeof(lv_color_t), LV_DISPLAY_RENDER_MODE_PARTIAL);
 }
 
 void lv_port_indev_init(void)
 {
-    lv_indev_drv_init(&indev_drv);
-    indev_drv.type = LV_INDEV_TYPE_POINTER;
-    // indev_drv.disp = disp;
-    indev_drv.read_cb = example_lvgl_touch_cb;
-    indev_drv.user_data = tp;
-
-    lv_indev_drv_register(&indev_drv);
+    indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, example_lvgl_touch_cb);
+    lv_indev_set_user_data(indev, tp);
 }
 
 void display_init(void)
@@ -210,7 +174,7 @@ void display_init(void)
         .miso_io_num = EXAMPLE_PIN_NUM_MISO,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = 4000,
+        .max_transfer_sz = EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES * sizeof(lv_color_t),
     };
     ESP_ERROR_CHECK(spi_bus_initialize(EXAMPLE_SPI_HOST, &buscfg, SPI_DMA_CH_AUTO));
     ESP_LOGI(TAG, "Install panel IO");
@@ -227,7 +191,6 @@ void display_init(void)
         .trans_queue_depth = 10,
         .on_color_trans_done = example_notify_lvgl_flush_ready,
     };
-    // Attach the LCD to the SPI bus
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)EXAMPLE_SPI_HOST, &io_config, &io_handle));
 
     esp_lcd_panel_dev_config_t panel_config = {
@@ -303,23 +266,21 @@ void bsp_brightness_init(void)
     gpio_set_direction(EXAMPLE_PIN_NUM_BK_LIGHT, GPIO_MODE_OUTPUT);
     gpio_set_level(EXAMPLE_PIN_NUM_BK_LIGHT, 1);
 
-    // Prepare and then apply the LEDC PWM timer configuration
     ledc_timer_config_t ledc_timer = {
         .speed_mode = LCD_BL_LEDC_MODE,
         .timer_num = LCD_BL_LEDC_TIMER,
         .duty_resolution = LCD_BL_LEDC_DUTY_RES,
-        .freq_hz = LCD_BL_LEDC_FREQUENCY, // Set output frequency at 5 kHz
+        .freq_hz = LCD_BL_LEDC_FREQUENCY,
         .clk_cfg = LEDC_AUTO_CLK};
     ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
 
-    // Prepare and then apply the LEDC PWM channel configuration
     ledc_channel_config_t ledc_channel = {
         .speed_mode = LCD_BL_LEDC_MODE,
         .channel = LCD_BL_LEDC_CHANNEL,
         .timer_sel = LCD_BL_LEDC_TIMER,
         .intr_type = LEDC_INTR_DISABLE,
         .gpio_num = EXAMPLE_PIN_NUM_BK_LIGHT,
-        .duty = 0, // Set duty to 0%
+        .duty = 0,
         .hpoint = 0};
     ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
 }
@@ -383,7 +344,6 @@ void uart_init(void)
 void lvgl_tick_timer_init(uint32_t ms)
 {
     ESP_LOGI(TAG, "Install LVGL tick timer");
-    // Tick interface for LVGL (using esp_timer to generate 2ms periodic event)
     const esp_timer_create_args_t lvgl_tick_timer_args = {
         .callback = &example_increase_lvgl_tick,
         .name = "lvgl_tick"};
@@ -394,17 +354,15 @@ void lvgl_tick_timer_init(uint32_t ms)
 
 void task(void *param)
 {
-    // ESP_LOGI(TAG, "run");
+    (void)param;
     while (1)
     {
         uint32_t task_delay_ms = EXAMPLE_LVGL_TASK_MAX_DELAY_MS;
         while (1)
         {
-            // Lock the mutex due to the LVGL APIs are not thread-safe
             if (lvgl_lock(-1))
             {
                 task_delay_ms = lv_timer_handler();
-                // Release the mutex
                 lvgl_unlock();
             }
             if (task_delay_ms > EXAMPLE_LVGL_TASK_MAX_DELAY_MS)
@@ -422,16 +380,16 @@ void task(void *param)
 
 static void window_start_callback(void)
 {
-  //   ESP_LOGI(TAG, "Begin sampling");
 }
 
 static void frequency_callback(double hz)
 {
-    if (hz >0)
+    if (hz > 0)
         ESP_LOGI(TAG, "Frequency %f Hz", hz);
 }
 
-int app_main(void){
+int app_main(void)
+{
     lvgl_api_mux = xSemaphoreCreateRecursiveMutex();
     lv_init();
     display_init();
@@ -454,12 +412,9 @@ int app_main(void){
     ESP_ERROR_CHECK(nvs_err);
     conf_screen_init();
 
-    //sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    //sntp_setservername(0, "pool.ntp.org");
-    //sntp_init();
     if (lvgl_lock(-1))
     {
-        main_screen_init(lv_scr_act());
+        main_screen_init(lv_screen_active());
         lvgl_unlock();
     }
     xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
@@ -467,7 +422,7 @@ int app_main(void){
     xTaskCreatePinnedToCore(task, "bsp_lv_port_task", 1024 * 20, NULL, 5, NULL, 1);
     xTaskCreate(freq_display_task, "freq_display_task", 1024 * 4, NULL, 10, NULL);
 
-    frequency_count_configuration_t * config = calloc(1, sizeof(*config));
+    frequency_count_configuration_t *config = calloc(1, sizeof(*config));
     config->pcnt_gpio = GPIO_SIGNAL_INPUT;
     config->rmt_gpio = GPIO_RMT_GATE;
     config->rmt_clk_div = RMT_CLK_DIV;
@@ -478,9 +433,7 @@ int app_main(void){
     config->window_start_callback = &window_start_callback;
     config->frequency_update_callback = &frequency_callback;
 
-    // task takes ownership of allocated memory
-    // TEMP ISOLATION: frequency task disabled to locate heap corruptor
-     xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
+    xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
 
-    return  0;
+    return 0;
 }

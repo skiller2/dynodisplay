@@ -6,11 +6,11 @@
 #include "main_screen.h"
 #include "conf_screen.h"
 
-// drivetrain / decoder constants (from dyna.html reference)
+
 #define RANURAS_DECODER 60.0
 #define DIAMETRO_M 0.043
 
-// graph Y ranges
+
 static const lv_coord_t rpm_chart_max = 60000;
 static const lv_coord_t torque_chart_max = 100;
 static const lv_coord_t pot_chart_max = 200;
@@ -30,7 +30,7 @@ static lv_chart_series_t *ser_pot;
 static lv_obj_t *label_max_col1;
 static lv_obj_t *label_max_col2;
 
-// measurement accumulators
+
 static uint32_t sample_count = 0;
 static double max_rpm = 0, max_torque = 0, max_pot = 0, max_kph = 0;
 
@@ -91,19 +91,15 @@ void slider_event_cb(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_VALUE_CHANGED)
     {
-        // Get the current slider value
         lv_obj_t *slider = lv_event_get_target(e);
         int value = lv_slider_get_value(slider);
-        // printf("Slider value: %d\n", value);
 
         lv_label_set_text_fmt(label_brightness, "%d %%", value);
-        // bsp_lcd_brightness_set(value);
         last_brightness = value;
         if (!display_off)
         {
             bsp_brightness_set_level(value);
         }
-        // Prevent the event from bubbling up
         lv_event_stop_bubbling(e);
     }
 }
@@ -113,23 +109,18 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
     lv_obj_t *obj = lv_obj_create(parent);
     lv_obj_set_size(obj, lv_pct(90), lv_pct(50));
     lv_obj_align(obj, LV_ALIGN_CENTER, 0, 0);
-    // Create the slider
+
     lv_obj_t *slider = lv_slider_create(obj);
 
-    // Set the slider orientation to horizontal
     lv_slider_set_range(slider, 1, 100);
     lv_slider_set_value(slider, 80, LV_ANIM_OFF);
 
-    // Adjust the slider size and position
     lv_obj_set_size(slider, lv_pct(90), 20);
     lv_obj_align(slider, LV_ALIGN_CENTER, 0, 0);
 
     lv_obj_set_style_pad_top(obj, 20, 0);
     lv_obj_set_style_pad_bottom(obj, 20, 0);
-    // lv_obj_set_style_pad_left(parent, 50, 0);
-    // lv_obj_set_style_pad_right(parent, 50, 0);
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    // Add an event callback (optional)
     lv_obj_add_event_cb(slider, slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     label_brightness = lv_label_create(obj);
@@ -143,6 +134,7 @@ static lv_obj_t *create_graph(lv_obj_t *parent, lv_coord_t y, const char *title,
 {
     lv_obj_t *lbl = lv_label_create(parent);
     lv_label_set_text(lbl, title);
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
     lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 2, y);
 
     lv_obj_t *chart = lv_chart_create(parent);
@@ -167,6 +159,7 @@ void main_screen_init(lv_obj_t *screen)
     main_screen = screen;
 
     label_time = lv_label_create(screen);
+    lv_obj_set_style_text_font(label_time, &lv_font_montserrat_16, 0);
     lv_obj_align(label_time, LV_ALIGN_TOP_RIGHT, -4, 2);
     lv_label_set_text(label_time, "--:--:--");
 
@@ -174,6 +167,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_size(btn_clear, 70, 25);
     lv_obj_align(btn_clear, LV_ALIGN_TOP_LEFT, 2, 2);
     lv_obj_t *btn_label = lv_label_create(btn_clear);
+    lv_obj_set_style_text_font(btn_label, &lv_font_montserrat_14, 0);
     lv_label_set_text(btn_label, "Clear");
     lv_obj_center(btn_label);
     lv_obj_add_event_cb(btn_clear, clear_display_cb, LV_EVENT_CLICKED, NULL);
@@ -183,6 +177,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_align(btn_desc, LV_ALIGN_TOP_LEFT, 74, 2);
     lv_obj_set_style_bg_color(btn_desc, lv_color_make(255, 0, 0), 0);
     lv_obj_t *btn_desc_label = lv_label_create(btn_desc);
+    lv_obj_set_style_text_font(btn_desc_label, &lv_font_montserrat_14, 0);
     lv_label_set_text(btn_desc_label, "DESC");
     lv_obj_center(btn_desc_label);
     lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
@@ -195,7 +190,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_width(label_max_col1, 112);
     lv_obj_set_height(label_max_col1, LV_SIZE_CONTENT);
     lv_obj_align(label_max_col1, LV_ALIGN_TOP_LEFT, 2, 238);
-    lv_obj_set_style_text_font(label_max_col1, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(label_max_col1, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_align(label_max_col1, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(label_max_col1, LV_LABEL_LONG_WRAP);
     lv_label_set_text(label_max_col1, "--");
@@ -204,7 +199,7 @@ void main_screen_init(lv_obj_t *screen)
     lv_obj_set_width(label_max_col2, 112);
     lv_obj_set_height(label_max_col2, LV_SIZE_CONTENT);
     lv_obj_align(label_max_col2, LV_ALIGN_TOP_LEFT, 122, 238);
-    lv_obj_set_style_text_font(label_max_col2, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(label_max_col2, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_align(label_max_col2, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(label_max_col2, LV_LABEL_LONG_WRAP);
     lv_label_set_text(label_max_col2, "--");

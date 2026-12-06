@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "lvgl.h"
 #include "nvs_flash.h"
@@ -103,7 +104,6 @@ static void config_update_value_labels(void)
     }
 }
 
-// user_data encodes (param * 2 + dir): param 0=pinion,1=ring,2=moi; dir 0=minus,1=plus
 static void stepper_cb(lv_event_t *e)
 {
     intptr_t code = (intptr_t)lv_event_get_user_data(e);

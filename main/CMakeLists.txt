@@ -8,4 +8,5 @@ idf_component_register(SRCS "main_screen.c" "conf_screen.c" "main.c" "counter.c"
                         esp_driver_pcnt
                         esp_driver_rmt
                         esp_lcd
+                        esp_timer
                         nvs_flash)
