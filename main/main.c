@@ -43,63 +43,63 @@
  * Hardware configuration
  * ------------------------------------------------------- */
 
-#define LCD_MOSI_GPIO       38
-#define LCD_SCLK_GPIO       39
-#define LCD_MISO_GPIO       40
+#define LCD_MOSI_GPIO 38
+#define LCD_SCLK_GPIO 39
+#define LCD_MISO_GPIO 40
 
-#define LCD_SPI_HOST        SPI2_HOST
+#define LCD_SPI_HOST SPI2_HOST
 
-#define TOUCH_I2C_NUM       0
-#define TOUCH_SDA_GPIO      48
-#define TOUCH_SCL_GPIO      47
+#define TOUCH_I2C_NUM 0
+#define TOUCH_SDA_GPIO 48
+#define TOUCH_SCL_GPIO 47
 
-#define LCD_PIXEL_CLOCK_HZ  (80 * 1000 * 1000)
+#define LCD_PIXEL_CLOCK_HZ (80 * 1000 * 1000)
 
-#define LCD_DC_GPIO         42
-#define LCD_RST_GPIO        -1
-#define LCD_CS_GPIO         45
+#define LCD_DC_GPIO 42
+#define LCD_RST_GPIO -1
+#define LCD_CS_GPIO 45
 
-#define LCD_CMD_BITS        8
-#define LCD_PARAM_BITS      8
+#define LCD_CMD_BITS 8
+#define LCD_PARAM_BITS 8
 
-#define LCD_H_RES           240
-#define LCD_V_RES           320
+#define LCD_H_RES 320
+#define LCD_V_RES 240
 
-#define LCD_BACKLIGHT_GPIO  1
+#define LCD_BACKLIGHT_GPIO 1
 
 /* -------------------------------------------------------
  * UART
  * ------------------------------------------------------- */
 
-#define UART_NUM            UART_NUM_2
-#define UART_RX_GPIO        13
-#define UART_TX_GPIO        14
-#define UART_BUF_SIZE       1024
+#define UART_NUM UART_NUM_2
+#define UART_RX_GPIO 13
+#define UART_TX_GPIO 14
+#define UART_BUF_SIZE 1024
 
 /* -------------------------------------------------------
  * Backlight PWM
  * ------------------------------------------------------- */
 
-#define LCD_BL_LEDC_TIMER       LEDC_TIMER_0
-#define LCD_BL_LEDC_MODE        LEDC_LOW_SPEED_MODE
-#define LCD_BL_LEDC_CHANNEL     LEDC_CHANNEL_0
-#define LCD_BL_LEDC_DUTY_RES    LEDC_TIMER_10_BIT
+#define LCD_BL_LEDC_TIMER LEDC_TIMER_0
+#define LCD_BL_LEDC_MODE LEDC_LOW_SPEED_MODE
+#define LCD_BL_LEDC_CHANNEL LEDC_CHANNEL_0
+#define LCD_BL_LEDC_DUTY_RES LEDC_TIMER_10_BIT
 
-#define LCD_BL_LEDC_MAX_DUTY    1023
-#define LCD_BL_LEDC_FREQUENCY   10000
+#define LCD_BL_LEDC_MAX_DUTY 1023
+#define LCD_BL_LEDC_FREQUENCY 10000
 
 /* -------------------------------------------------------
  * LVGL configuration
  * ------------------------------------------------------- */
 
-#define LVGL_TICK_PERIOD_MS       2
+#define LVGL_TICK_PERIOD_MS 2
 
-#define LVGL_TASK_MAX_DELAY_MS    100
-#define LVGL_TASK_MIN_DELAY_MS    1
+#define LVGL_TASK_MAX_DELAY_MS 100
+#define LVGL_TASK_MIN_DELAY_MS 1
 
-#define LVGL_TASK_STACK_SIZE      (1024 * 12)
-#define LVGL_TASK_PRIORITY        5
-#define LVGL_TASK_CORE            1
+#define LVGL_TASK_STACK_SIZE (1024 * 12)
+#define LVGL_TASK_PRIORITY 5
+#define LVGL_TASK_CORE 1
 
 /*
  * Number of display lines per rendering buffer.
@@ -109,7 +109,7 @@
  * Two buffers = 38,400 bytes.
  */
 
-#define LCD_DRAW_BUFFER_LINES     40
+#define LCD_DRAW_BUFFER_LINES 40
 
 #define LCD_DRAW_BUFFER_SIZE \
     (LCD_H_RES * LCD_DRAW_BUFFER_LINES * 2)
@@ -121,13 +121,13 @@
  * while the previous buffer is being transferred.
  */
 
-#define LCD_SPI_QUEUE_DEPTH       4
+#define LCD_SPI_QUEUE_DEPTH 4
 
 /* -------------------------------------------------------
  * Frequency queue
  * ------------------------------------------------------- */
 
-#define RPM_QUEUE_LENGTH          2000
+#define RPM_QUEUE_LENGTH 2000
 
 /* -------------------------------------------------------
  * Globals
@@ -184,9 +184,8 @@ bool lvgl_lock(int timeout_ms)
     }
 
     return xSemaphoreTakeRecursive(
-        lvgl_api_mux,
-        timeout_ticks
-    ) == pdTRUE;
+               lvgl_api_mux,
+               timeout_ticks) == pdTRUE;
 }
 
 void lvgl_unlock(void)
@@ -218,7 +217,6 @@ static bool lcd_flush_ready_cb(
     return false;
 }
 
-
 /* -------------------------------------------------------
  * LVGL tick callback
  * ------------------------------------------------------- */
@@ -245,8 +243,7 @@ static void lvgl_flush_cb(
         area->y1,
         area->x2 + 1,
         area->y2 + 1,
-        color_map
-    );
+        color_map);
 
     /*
      * Normal operation is asynchronous.
@@ -260,8 +257,7 @@ static void lvgl_flush_cb(
         ESP_LOGE(
             TAG,
             "LCD flush failed: %s",
-            esp_err_to_name(err)
-        );
+            esp_err_to_name(err));
 
         /*
          * No transfer was queued successfully.
@@ -282,17 +278,16 @@ static void lvgl_touch_cb(
 {
     (void)drv;
 
-    uint16_t touch_x = 0;
-    uint16_t touch_y = 0;
-
+    uint16_t raw_x = 0;
+    uint16_t raw_y = 0;
     uint8_t touch_count = 0;
 
     esp_lcd_touch_read_data(tp);
 
     bool pressed = esp_lcd_touch_get_coordinates(
         tp,
-        &touch_x,
-        &touch_y,
+        &raw_x,
+        &raw_y,
         NULL,
         &touch_count,
         1
@@ -304,31 +299,52 @@ static void lvgl_touch_cb(
         return;
     }
 
-    /*
-     * Any touch resets the inactivity timer.
-     */
-
     last_touch_time = time(NULL);
-
-    /*
-     * First touch wakes the display.
-     *
-     * Do not forward this touch to LVGL.
-     * This prevents accidental button presses
-     * while waking the screen.
-     */
 
     if (display_off)
     {
         display_set_off(false);
-
         data->state = LV_INDEV_STATE_RELEASED;
-
         return;
     }
 
-    data->point.x = touch_x;
-    data->point.y = touch_y;
+    /*
+     * Landscape transformation
+     */
+
+    int32_t x = 319 - (int32_t)raw_y;
+    int32_t y = (int32_t)raw_x;
+
+    if (x < 0) x = 0;
+    if (x > 319) x = 319;
+
+    if (y < 0) y = 0;
+    if (y > 239) y = 239;
+
+    /*
+     * Diagnostic logging.
+     * Limit output to once every 250 ms.
+     */
+
+    static uint32_t last_log = 0;
+    uint32_t now = lv_tick_get();
+
+    if ((uint32_t)(now - last_log) >= 250)
+    {
+        ESP_LOGI(
+            TAG,
+            "TOUCH raw=(%u,%u) mapped=(%ld,%ld)",
+            raw_x,
+            raw_y,
+            (long)x,
+            (long)y
+        );
+
+        last_log = now;
+    }
+
+    data->point.x = x;
+    data->point.y = y;
 
     data->state = LV_INDEV_STATE_PRESSED;
 }
@@ -347,42 +363,36 @@ void lv_port_disp_init(void)
 
     draw_buf1 = heap_caps_malloc(
         LCD_DRAW_BUFFER_SIZE,
-        MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA
-    );
+        MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
 
     draw_buf2 = heap_caps_malloc(
         LCD_DRAW_BUFFER_SIZE,
-        MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA
-    );
+        MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
 
     assert(draw_buf1 != NULL);
     assert(draw_buf2 != NULL);
 
     display = lv_display_create(
         LCD_H_RES,
-        LCD_V_RES
-    );
+        LCD_V_RES);
 
     assert(display != NULL);
 
     lv_display_set_flush_cb(
         display,
-        lvgl_flush_cb
-    );
+        lvgl_flush_cb);
 
     lv_display_set_buffers(
         display,
         draw_buf1,
         draw_buf2,
         LCD_DRAW_BUFFER_SIZE,
-        LV_DISPLAY_RENDER_MODE_PARTIAL
-    );
+        LV_DISPLAY_RENDER_MODE_PARTIAL);
 
     ESP_LOGI(
         TAG,
         "LVGL buffers: %u bytes each",
-        (unsigned)LCD_DRAW_BUFFER_SIZE
-    );
+        (unsigned)LCD_DRAW_BUFFER_SIZE);
 }
 
 /* -------------------------------------------------------
@@ -397,23 +407,19 @@ void lv_port_indev_init(void)
 
     lv_indev_set_type(
         indev,
-        LV_INDEV_TYPE_POINTER
-    );
+        LV_INDEV_TYPE_POINTER);
 
     lv_indev_set_read_cb(
         indev,
-        lvgl_touch_cb
-    );
+        lvgl_touch_cb);
 
     lv_indev_set_user_data(
         indev,
-        tp
-    );
+        tp);
 
     lv_indev_set_display(
         indev,
-        display
-    );
+        display);
 }
 
 /* -------------------------------------------------------
@@ -432,16 +438,13 @@ void display_init(void)
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
 
-        .max_transfer_sz = LCD_DRAW_BUFFER_SIZE
-    };
+        .max_transfer_sz = LCD_DRAW_BUFFER_SIZE};
 
     ESP_ERROR_CHECK(
         spi_bus_initialize(
             LCD_SPI_HOST,
             &buscfg,
-            SPI_DMA_CH_AUTO
-        )
-    );
+            SPI_DMA_CH_AUTO));
 
     ESP_LOGI(TAG, "Initializing LCD panel IO");
 
@@ -466,24 +469,20 @@ void display_init(void)
          * display is created later, so the
          * callback uses the global display pointer.
          */
-        .user_ctx = NULL
-    };
+        .user_ctx = NULL};
 
     ESP_ERROR_CHECK(
         esp_lcd_new_panel_io_spi(
             (esp_lcd_spi_bus_handle_t)LCD_SPI_HOST,
             &io_config,
-            &io_handle
-        )
-    );
+            &io_handle));
 
     esp_lcd_panel_dev_config_t panel_config = {
         .reset_gpio_num = LCD_RST_GPIO,
 
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
 
-        .bits_per_pixel = 16
-    };
+        .bits_per_pixel = 16};
 
     ESP_LOGI(TAG, "Initializing ST7789");
 
@@ -491,46 +490,29 @@ void display_init(void)
         esp_lcd_new_panel_st7789(
             io_handle,
             &panel_config,
-            &panel_handle
-        )
-    );
+            &panel_handle));
 
     ESP_ERROR_CHECK(
-        esp_lcd_panel_reset(panel_handle)
-    );
+        esp_lcd_panel_reset(panel_handle));
 
     ESP_ERROR_CHECK(
-        esp_lcd_panel_init(panel_handle)
-    );
+        esp_lcd_panel_init(panel_handle));
 
     ESP_ERROR_CHECK(
-        esp_lcd_panel_mirror(
-            panel_handle,
-            false,
-            false
-        )
-    );
+        esp_lcd_panel_swap_xy(panel_handle, true));
 
     ESP_ERROR_CHECK(
-        esp_lcd_panel_swap_xy(
-            panel_handle,
-            false
-        )
-    );
+        esp_lcd_panel_mirror(panel_handle, false, true));
 
     ESP_ERROR_CHECK(
         esp_lcd_panel_invert_color(
             panel_handle,
-            true
-        )
-    );
+            true));
 
     ESP_ERROR_CHECK(
         esp_lcd_panel_disp_on_off(
             panel_handle,
-            true
-        )
-    );
+            true));
 }
 
 /* -------------------------------------------------------
@@ -553,15 +535,12 @@ void touch_init(void)
 
         .glitch_ignore_cnt = 7,
 
-        .flags.enable_internal_pullup = true
-    };
+        .flags.enable_internal_pullup = true};
 
     ESP_ERROR_CHECK(
         i2c_new_master_bus(
             &i2c_bus_config,
-            &i2c_bus_handle
-        )
-    );
+            &i2c_bus_handle));
 
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
 
@@ -574,9 +553,7 @@ void touch_init(void)
         esp_lcd_new_panel_io_i2c(
             i2c_bus_handle,
             &tp_io_config,
-            &tp_io_handle
-        )
-    );
+            &tp_io_handle));
 
     esp_lcd_touch_config_t tp_cfg = {
         /*
@@ -592,9 +569,7 @@ void touch_init(void)
         .flags = {
             .swap_xy = 0,
             .mirror_x = 0,
-            .mirror_y = 0
-        }
-    };
+            .mirror_y = 0}};
 
     ESP_LOGI(TAG, "Initializing CST816S");
 
@@ -602,9 +577,7 @@ void touch_init(void)
         esp_lcd_touch_new_i2c_cst816s(
             tp_io_handle,
             &tp_cfg,
-            &tp
-        )
-    );
+            &tp));
 }
 
 /* -------------------------------------------------------
@@ -627,16 +600,12 @@ void bsp_brightness_set_level(int level)
         ledc_set_duty(
             LCD_BL_LEDC_MODE,
             LCD_BL_LEDC_CHANNEL,
-            duty
-        )
-    );
+            duty));
 
     ESP_ERROR_CHECK(
         ledc_update_duty(
             LCD_BL_LEDC_MODE,
-            LCD_BL_LEDC_CHANNEL
-        )
-    );
+            LCD_BL_LEDC_CHANNEL));
 }
 
 /* -------------------------------------------------------
@@ -654,12 +623,10 @@ void bsp_brightness_init(void)
 
         .freq_hz = LCD_BL_LEDC_FREQUENCY,
 
-        .clk_cfg = LEDC_AUTO_CLK
-    };
+        .clk_cfg = LEDC_AUTO_CLK};
 
     ESP_ERROR_CHECK(
-        ledc_timer_config(&ledc_timer)
-    );
+        ledc_timer_config(&ledc_timer));
 
     ledc_channel_config_t ledc_channel = {
         .speed_mode = LCD_BL_LEDC_MODE,
@@ -674,12 +641,10 @@ void bsp_brightness_init(void)
 
         .duty = 0,
 
-        .hpoint = 0
-    };
+        .hpoint = 0};
 
     ESP_ERROR_CHECK(
-        ledc_channel_config(&ledc_channel)
-    );
+        ledc_channel_config(&ledc_channel));
 }
 
 /* -------------------------------------------------------
@@ -702,8 +667,7 @@ void display_set_off(bool off)
         last_touch_time = time(NULL);
 
         bsp_brightness_set_level(
-            last_brightness
-        );
+            last_brightness);
     }
 }
 
@@ -750,22 +714,17 @@ void lvgl_tick_timer_init(uint32_t ms)
 
     esp_timer_create_args_t timer_args = {
         .callback = lvgl_tick_cb,
-        .name = "lvgl_tick"
-    };
+        .name = "lvgl_tick"};
 
     ESP_ERROR_CHECK(
         esp_timer_create(
             &timer_args,
-            &lvgl_tick_timer
-        )
-    );
+            &lvgl_tick_timer));
 
     ESP_ERROR_CHECK(
         esp_timer_start_periodic(
             lvgl_tick_timer,
-            ms * 1000
-        )
-    );
+            ms * 1000));
 }
 
 /* -------------------------------------------------------
@@ -866,8 +825,7 @@ int app_main(void)
     lv_port_indev_init();
 
     lvgl_tick_timer_init(
-        LVGL_TICK_PERIOD_MS
-    );
+        LVGL_TICK_PERIOD_MS);
 
     /* -----------------------------------------------
      * Backlight
@@ -876,8 +834,7 @@ int app_main(void)
     bsp_brightness_init();
 
     bsp_brightness_set_level(
-        last_brightness
-    );
+        last_brightness);
 
     /* -----------------------------------------------
      * Timezone
@@ -899,8 +856,7 @@ int app_main(void)
         nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND)
     {
         ESP_ERROR_CHECK(
-            nvs_flash_erase()
-        );
+            nvs_flash_erase());
 
         nvs_err = nvs_flash_init();
     }
@@ -922,8 +878,7 @@ int app_main(void)
     if (lvgl_lock(-1))
     {
         main_screen_init(
-            lv_screen_active()
-        );
+            lv_screen_active());
 
         lvgl_unlock();
     }
@@ -934,8 +889,7 @@ int app_main(void)
 
     xQueueRPM = xQueueCreate(
         RPM_QUEUE_LENGTH,
-        sizeof(sensor_data_t)
-    );
+        sizeof(sensor_data_t));
 
     assert(xQueueRPM != NULL);
 
@@ -952,8 +906,7 @@ int app_main(void)
         NULL,
         LVGL_TASK_PRIORITY,
         NULL,
-        LVGL_TASK_CORE
-    );
+        LVGL_TASK_CORE);
 
     assert(result == pdPASS);
 
@@ -967,8 +920,7 @@ int app_main(void)
         1024 * 4,
         NULL,
         10,
-        NULL
-    );
+        NULL);
 
     assert(result == pdPASS);
 
@@ -1018,8 +970,7 @@ int app_main(void)
         1024 * 8,
         config,
         15,
-        NULL
-    );
+        NULL);
 
     assert(result == pdPASS);
 

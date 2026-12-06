@@ -15,8 +15,8 @@
  * Configuration
  * ------------------------------------------------------- */
 
-#define SCREEN_W 240
-#define SCREEN_H 320
+#define SCREEN_W 320
+#define SCREEN_H 240
 
 #define RANURAS_DECODER 60.0
 
@@ -47,21 +47,21 @@
 #define COLOR_MUTED    lv_color_hex(0x78889A)
 
 /* -------------------------------------------------------
- * Layout
+ * Landscape layout
  * ------------------------------------------------------- */
 
 #define HEADER_H 32
 
 #define CHART_X 8
-#define CHART_W 224
-#define CHART_H 44
+#define CHART_W 304
+#define CHART_H 32
 
-#define RPM_Y    38
-#define TORQUE_Y 105
-#define POWER_Y  172
+#define RPM_Y    34
+#define TORQUE_Y 88
+#define POWER_Y  142
 
-#define STATS_Y 241
-#define STATS_H 72
+#define STATS_Y 196
+#define STATS_H 40
 
 /* -------------------------------------------------------
  * Globals
@@ -253,8 +253,6 @@ static lv_obj_t *create_card(
         0
     );
 
-    /* LVGL 9.6 */
-
     lv_obj_set_scrollable(card, false);
 
     return card;
@@ -377,7 +375,7 @@ static lv_obj_t *create_graph(
         max_value
     );
 
-    /* Minimal horizontal grid */
+    /* Minimal grid */
 
     lv_chart_set_div_line_count(
         chart,
@@ -417,12 +415,7 @@ static lv_obj_t *create_graph(
         LV_PART_ITEMS
     );
 
-    /*
-     * LVGL 9.6:
-     * Width and height are separate arguments.
-     *
-     * Hide chart point markers.
-     */
+    /* Hide point markers */
 
     lv_obj_set_style_size(
         chart,
@@ -430,8 +423,6 @@ static lv_obj_t *create_graph(
         0,
         LV_PART_INDICATOR
     );
-
-    /* LVGL 9.6 */
 
     lv_obj_set_scrollable(chart, false);
 
@@ -500,18 +491,17 @@ static void update_statistics(void)
 
     lv_label_set_text_fmt(
         label_max_col1,
-        "Roller: %.0f\n"
-        "Motor: %ld\n"
-        "Speed: %.1f km/h",
+        "Roll: %.0f\n"
+        "Motor: %ld",
         max_rpm,
-        (long)max_motor_rpm,
-        max_kph
+        (long)max_motor_rpm
     );
 
     lv_label_set_text_fmt(
         label_max_col2,
-        "Torque: %.2f Nm\n"
-        "Power: %.2f HP",
+        "%.1f km/h\n"
+        "%.1f Nm / %.1f HP",
+        max_kph,
         max_torque,
         max_pot
     );
@@ -657,8 +647,8 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
 {
     lv_obj_t *obj = create_card(
         parent,
-        12,
-        100,
+        52,
+        65,
         216,
         110
     );
@@ -751,11 +741,6 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
         LV_PART_KNOB
     );
 
-    /*
-     * LVGL 9.6:
-     * Dedicated gesture bubbling setter.
-     */
-
     lv_obj_set_gesture_bubble(obj, false);
 
     lv_obj_add_event_cb(
@@ -793,10 +778,7 @@ static void create_header(lv_obj_t *parent)
     lv_obj_t *btn_clear = create_button(
         parent,
         "Clear",
-        4,
-        3,
-        52,
-        25,
+        8, 3, 65, 26,
         COLOR_BUTTON,
         COLOR_TEXT
     );
@@ -811,10 +793,7 @@ static void create_header(lv_obj_t *parent)
     lv_obj_t *btn_config = create_button(
         parent,
         "Config",
-        60,
-        3,
-        57,
-        25,
+        79, 3, 65, 26,
         COLOR_BUTTON,
         COLOR_CYAN
     );
@@ -829,10 +808,7 @@ static void create_header(lv_obj_t *parent)
     lv_obj_t *btn_gauge = create_button(
         parent,
         "Gauge",
-        121,
-        3,
-        57,
-        25,
+        150, 3, 65, 26,
         COLOR_BUTTON,
         COLOR_GREEN
     );
@@ -846,7 +822,7 @@ static void create_header(lv_obj_t *parent)
 
     label_time = create_label(
         parent,
-        "--:--",
+        "--:--:--",
         &lv_font_montserrat_12,
         COLOR_MUTED
     );
@@ -854,7 +830,7 @@ static void create_header(lv_obj_t *parent)
     lv_obj_align(
         label_time,
         LV_ALIGN_TOP_RIGHT,
-        -4,
+        -8,
         9
     );
 }
@@ -875,16 +851,12 @@ static void create_statistics(lv_obj_t *parent)
 
     lv_obj_t *title = create_label(
         card,
-        "MAXIMUM VALUES",
+        "MAX",
         &lv_font_montserrat_12,
         COLOR_CYAN
     );
 
-    lv_obj_set_pos(
-        title,
-        8,
-        5
-    );
+    lv_obj_set_pos(title, 8, 4);
 
     label_max_col1 = create_label(
         card,
@@ -893,16 +865,8 @@ static void create_statistics(lv_obj_t *parent)
         COLOR_TEXT
     );
 
-    lv_obj_set_pos(
-        label_max_col1,
-        8,
-        23
-    );
-
-    lv_obj_set_width(
-        label_max_col1,
-        118
-    );
+    lv_obj_set_pos(label_max_col1, 48, 4);
+    lv_obj_set_width(label_max_col1, 125);
 
     lv_label_set_long_mode(
         label_max_col1,
@@ -916,16 +880,8 @@ static void create_statistics(lv_obj_t *parent)
         COLOR_TEXT
     );
 
-    lv_obj_set_pos(
-        label_max_col2,
-        128,
-        23
-    );
-
-    lv_obj_set_width(
-        label_max_col2,
-        90
-    );
+    lv_obj_set_pos(label_max_col2, 178, 4);
+    lv_obj_set_width(label_max_col2, 120);
 
     lv_label_set_long_mode(
         label_max_col2,
@@ -966,8 +922,6 @@ void main_screen_init(lv_obj_t *screen)
         0,
         0
     );
-
-    /* LVGL 9.6 */
 
     lv_obj_set_scrollable(screen, false);
 
