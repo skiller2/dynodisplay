@@ -22,6 +22,8 @@ typedef struct
 {
   int64_t stamp;
   uint32_t counter;
+  uint32_t window_us;
+
 } sensor_data_t;
 
 

@@ -6,10 +6,8 @@
 #include "main_screen.h"
 #include "conf_screen.h"
 
-
-#define RANURAS_DECODER 60.0    // is the number of pulses per revolution.
-#define DIAMETRO_M 0.043  //Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
-
+#define RANURAS_DECODER 60.0 // is the number of pulses per revolution.
+#define DIAMETRO_M 0.043     // Roller diameter in meters. 0.043 m = 43 mm. This is the diameter of the roller used to measure the speed of the vehicle.
 
 static const lv_coord_t rpm_chart_max = 60000;
 static const lv_coord_t torque_chart_max = 100;
@@ -30,9 +28,12 @@ static lv_chart_series_t *ser_pot;
 static lv_obj_t *label_max_col1;
 static lv_obj_t *label_max_col2;
 
-
-static uint32_t sample_count = 0;
 static double max_rpm = 0, max_torque = 0, max_pot = 0, max_kph = 0;
+static double previous_velang = 0.0;
+static int64_t previous_stamp = 0;
+static bool have_previous = false;
+
+
 
 static void time_update_timer_cb(lv_timer_t *timer)
 {
@@ -40,7 +41,8 @@ static void time_update_timer_cb(lv_timer_t *timer)
     time_t now = time(NULL);
     struct tm timeinfo;
     localtime_r(&now, &timeinfo);
-    if (label_time == NULL) {
+    if (label_time == NULL)
+    {
         return;
     }
     if (lvgl_lock(10))
@@ -223,95 +225,171 @@ void main_screen_show(void)
 
 void reset_measurements(void)
 {
-    sample_count = 0;
     max_rpm = 0;
     max_torque = 0;
     max_pot = 0;
     max_kph = 0;
+
+    previous_velang = 0.0;
+    previous_stamp = 0;
+    have_previous = false;    
 }
 
 void freq_display_task(void *arg)
 {
     (void)arg;
+
     const double PI = 3.14159265358979323846;
+    const double HP_WATTS = 745.699872;
+
+
     sensor_data_t sd;
+
     while (1)
     {
-        if (xQueueReceive(xQueueRPM, &sd, pdMS_TO_TICKS(200)) == pdTRUE)
+        if (xQueueReceive(
+                xQueueRPM,
+                &sd,
+                pdMS_TO_TICKS(200)) != pdTRUE)
         {
-            static double previous_velang = 0.0;
-            static int64_t previous_stamp = 0;
-            static bool have_previous = false;
+            continue;
+        }
 
-            double duration_s = WINDOW_DURATION;
-            if (have_previous) {
-                double measured = (double)(sd.stamp - previous_stamp) ;
-                if (measured > 0.0) {
-                    duration_s = measured;
-                }
-            }
+        // Validar duración de ventana
+        if (sd.window_us == 0)
+            continue;
 
-            double rpm = (double)sd.counter * (1.0 / duration_s) * 60.0 / RANURAS_DECODER;
-            if (rpm < 0) rpm = 0;
+        // Duración real programada por RMT
+        double window_s =
+            (double)sd.window_us / 1000000.0;
 
-            // Angular velocity (rad/s)
-            double velang = 2.0 * PI * rpm / 60.0;
+        // RPM del rodillo
+        double rpm =
+            (double)sd.counter * 60.0 /
+            (window_s * RANURAS_DECODER);
 
-            // Angular acceleration (rad/s²)
-            double acceleration = (velang - previous_velang) / duration_s;
+        // Velocidad angular (rad/s)
+        double velang =
+            2.0 * PI * rpm / 60.0;
 
-            sample_count++;
-//            double torque = velang / (WINDOW_DURATION * (double)sample_count) * cfg_moi / 1000.0;
-            // Torque (Nm)
-            double torque = (cfg_moi / 1000.0) * acceleration;
+        // Aceleración angular (rad/s²)
+        double acceleration = 0.0;
 
-            if (torque < 0.0)
-                torque = 0.0;
+        if (have_previous)
+        {
+            int64_t elapsed_us =
+                sd.stamp - previous_stamp;
 
-            // Power (mechanical HP)
-            double power = torque * velang / 745.699872;
+            if (elapsed_us <= 0)
+                continue;
 
-            //double power = rpm * torque / 7127.0;  //Antes lo calculaba asi
+            double elapsed_s =
+                (double)elapsed_us / 1000000.0;
 
+            acceleration =
+                (velang - previous_velang) /
+                elapsed_s;
+        }
 
-            // Roller surface speed (km/h)
-            double kph = DIAMETRO_M * PI * rpm * 0.06;            
-            // double kph = DIAMETRO_M * PI / 1000.0 * rpm * 60.0;  //Antes lo calculaba asi
+        // Momento de inercia (kg*m²)
+        double moi = cfg_moi / 1000.0;
 
-            // Save angular velocity and timestamp for next measurement
-            previous_velang = velang;
-            previous_stamp = sd.stamp;
-            have_previous = true;
+        // Torque (Nm)
+        double torque = moi * acceleration;
 
-            if (rpm > max_rpm) max_rpm = rpm;
-            if (torque > max_torque) max_torque = torque;
-            if (power > max_pot) max_pot = power;
-            if (kph > max_kph) max_kph = kph;
+        if (torque < 0.0)
+            torque = 0.0;
 
-            if (lvgl_lock(-1))
+        // Potencia (HP mecánicos)
+        double power =
+            torque * velang / HP_WATTS;
+
+        // Velocidad superficial del rodillo (km/h)
+        double kph =
+            DIAMETRO_M * PI * rpm * 0.06;
+
+        // Guardar medición anterior
+        previous_velang = velang;
+        previous_stamp = sd.stamp;
+        have_previous = true;
+
+        // Actualizar máximos
+        if (rpm > max_rpm)
+            max_rpm = rpm;
+
+        if (torque > max_torque)
+            max_torque = torque;
+
+        if (power > max_pot)
+            max_pot = power;
+
+        if (kph > max_kph)
+            max_kph = kph;
+
+        // Actualizar interfaz
+        if (lvgl_lock(-1))
+        {
+            if (chart_rpm && ser_rpm)
             {
-                if (chart_rpm && ser_rpm)
-                    lv_chart_set_next_value(chart_rpm, ser_rpm,
-                        (lv_coord_t)(rpm > rpm_chart_max ? rpm_chart_max : rpm));
-                if (chart_torque && ser_torque)
-                    lv_chart_set_next_value(chart_torque, ser_torque,
-                        (lv_coord_t)(torque > torque_chart_max ? torque_chart_max : torque));
-                if (chart_pot && ser_pot)
-                    lv_chart_set_next_value(chart_pot, ser_pot,
-                        (lv_coord_t)(power > pot_chart_max ? pot_chart_max : power));
-
-                if (label_max_col1 && label_max_col2)
-                {
-                    int32_t max_motor_rpm = cfg_pinion_t > 0 ? (int32_t)(max_rpm * cfg_spur_gear_t / cfg_pinion_t) : 0;
-                    lv_label_set_text_fmt(label_max_col1,
-                        "Max RPM Rolls: %.1f\nMax RPM Motor: %ld\nMax Km/h: %.1f",
-                        max_rpm, max_motor_rpm, max_kph);
-                    lv_label_set_text_fmt(label_max_col2,
-                        "Max Torque N/m: %.2f\nMax Power HP: %.2f",
-                        max_torque, max_pot);
-                }
-                lvgl_unlock();
+                lv_chart_set_next_value(
+                    chart_rpm,
+                    ser_rpm,
+                    (lv_coord_t)(
+                        rpm > rpm_chart_max
+                            ? rpm_chart_max
+                            : rpm));
             }
+
+            if (chart_torque && ser_torque)
+            {
+                lv_chart_set_next_value(
+                    chart_torque,
+                    ser_torque,
+                    (lv_coord_t)(
+                        torque > torque_chart_max
+                            ? torque_chart_max
+                            : torque));
+            }
+
+            if (chart_pot && ser_pot)
+            {
+                lv_chart_set_next_value(
+                    chart_pot,
+                    ser_pot,
+                    (lv_coord_t)(
+                        power > pot_chart_max
+                            ? pot_chart_max
+                            : power));
+            }
+
+            if (label_max_col1 && label_max_col2)
+            {
+                int32_t max_motor_rpm =
+                    cfg_pinion_t > 0
+                        ? (int32_t)(
+                            max_rpm *
+                            (double)cfg_spur_gear_t /
+                            cfg_pinion_t)
+                        : 0;
+
+                lv_label_set_text_fmt(
+                    label_max_col1,
+                    "Max RPM Rolls: %.1f\n"
+                    "Max RPM Motor: %ld\n"
+                    "Max Km/h: %.1f",
+                    max_rpm,
+                    (long)max_motor_rpm,
+                    max_kph);
+
+                lv_label_set_text_fmt(
+                    label_max_col2,
+                    "Max Torque Nm: %.2f\n"
+                    "Max Power HP: %.2f",
+                    max_torque,
+                    max_pot);
+            }
+
+            lvgl_unlock();
         }
     }
 }
