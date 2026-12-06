@@ -240,12 +240,12 @@ void freq_display_task(void *arg)
         if (xQueueReceive(xQueueRPM, &sd, pdMS_TO_TICKS(200)) == pdTRUE)
         {
             static double previous_velang = 0.0;
-            static uint32_t previous_stamp = 0;
+            static int64_t previous_stamp = 0;
             static bool have_previous = false;
 
             double duration_s = WINDOW_DURATION;
             if (have_previous) {
-                double measured = (double)(sd.stamp - previous_stamp) / 1000.0;
+                double measured = (double)(sd.stamp - previous_stamp) ;
                 if (measured > 0.0) {
                     duration_s = measured;
                 }

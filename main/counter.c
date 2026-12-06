@@ -93,11 +93,6 @@ static esp_err_t init_pcnt(uint8_t gpio, pcnt_unit_handle_t *unit, pcnt_channel_
     return pcnt_unit_start(*unit);
 }
 
-uint32_t inline getMillis(void)
-{
-    return (uint32_t)(esp_timer_get_time() / 1000ULL);
-}
-
 void frequency_count_task_function(void *pvParameter)
 {
     frequency_count_configuration_t *cfg = pvParameter;
@@ -171,7 +166,7 @@ void frequency_count_task_function(void *pvParameter)
 //            uint32_t freq = (uint32_t)((double)count / cfg->sampling_window_seconds);
 //            ESP_LOGI(TAG, "cnt %4d, secs %f, frq %5d Hz", count, cfg->sampling_window_seconds, freq);
             sd.counter = (uint32_t)count;  //contains pulses accumulated during that window.
-            sd.stamp = getMillis();
+            sd.stamp = esp_timer_get_time();
             xQueueSend(xQueueRPM, &sd, 0);
 //            if (cfg->frequency_update_callback) cfg->frequency_update_callback((double)freq);
         }

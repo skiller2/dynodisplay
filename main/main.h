@@ -20,7 +20,7 @@ extern time_t last_touch_time;
 
 typedef struct
 {
-  uint32_t stamp;
+  int64_t stamp;
   uint32_t counter;
 } sensor_data_t;
 
