@@ -298,8 +298,10 @@ void frequency_count_task_function(void * pvParameter)
 //        {
  //           (task_inputs->frequency_update_callback)(frequency_hz);
 //        }
+
         if (count >0) {
-          //ESP_LOGI(TAG, "cnt %4d, secs %f, frq %5d Hz, %s", count, task_inputs->sampling_window_seconds, frequency_hz,buff);
+            frequency_hz = count / task_inputs->sampling_window_seconds;
+          ESP_LOGI(TAG, "cnt %4d, secs %f, frq %5d Hz", count, task_inputs->sampling_window_seconds, frequency_hz);
           sd.counter = count;
           sd.stamp = getMillis();
           xQueueSend(xQueueRPM, (void *)&sd, 0);

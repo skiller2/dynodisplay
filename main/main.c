@@ -85,6 +85,9 @@ lv_obj_t *cont_scroll;
 static lv_style_t style_band;
 static bool style_band_init_done = false;
 lv_obj_t *label_time;
+static lv_obj_t *freq_chart;
+static lv_chart_series_t *freq_series;
+static lv_obj_t *freq_value_label;
 
 
 
@@ -502,9 +505,22 @@ void lvgl_uart_ui_init(lv_obj_t *parent)
     lv_obj_center(btn_desc_label);
     lv_obj_add_event_cb(btn_desc, desc_btn_cb, LV_EVENT_CLICKED, NULL);
 
+    freq_value_label = lv_label_create(parent);
+    lv_label_set_text(freq_value_label, "Freq: -- Hz");
+    lv_obj_align(freq_value_label, LV_ALIGN_TOP_LEFT, 2, 30);
+
+    freq_chart = lv_chart_create(parent);
+    lv_obj_set_size(freq_chart, 236, 100);
+    lv_obj_align(freq_chart, LV_ALIGN_TOP_LEFT, 2, 55);
+    lv_chart_set_type(freq_chart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(freq_chart, 40);
+    lv_chart_set_range(freq_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 20000);
+    lv_chart_set_range(freq_chart, LV_CHART_AXIS_PRIMARY_X, 0, 40);
+    freq_series = lv_chart_add_series(freq_chart, lv_palette_main(LV_PALETTE_ORANGE), LV_CHART_AXIS_PRIMARY_Y);
+
     cont_scroll = lv_obj_create(parent);
-    lv_obj_set_size(cont_scroll, lv_pct(100), lv_pct(90));
-    lv_obj_align(cont_scroll, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(cont_scroll, 236, 155);
+    lv_obj_align(cont_scroll, LV_ALIGN_TOP_LEFT, 2, 162);
     lv_obj_set_flex_flow(cont_scroll, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(cont_scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scroll_dir(cont_scroll, LV_DIR_VER);
@@ -575,6 +591,29 @@ void uart_rx_task(void *arg)
     }
 }
 
+static void freq_display_task(void *arg)
+{
+    (void)arg;
+    sensor_data_t sd;
+    while (1)
+    {
+        if (xQueueReceive(xQueueRPM, &sd, pdMS_TO_TICKS(200)) == pdTRUE)
+        {
+            double freq = (double)sd.counter / WINDOW_DURATION;
+            if (freq < 0) freq = 0;
+            if (freq > 20000) freq = 20000;
+            if (lvgl_lock(-1))
+            {
+                if (freq_chart)
+                    lv_chart_set_next_value(freq_chart, freq_series, (lv_coord_t)freq);
+                if (freq_value_label)
+                    lv_label_set_text_fmt(freq_value_label, "Freq: %.0f Hz", freq);
+                lvgl_unlock();
+            }
+        }
+    }
+}
+
 static void window_start_callback(void)
 {
   //   ESP_LOGI(TAG, "Begin sampling");
@@ -607,8 +646,11 @@ int app_main(void){
         lvgl_uart_ui_init(lv_scr_act());
         lvgl_unlock();
     }
+    xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
+
     xTaskCreatePinnedToCore(task, "bsp_lv_port_task", 1024 * 20, NULL, 5, NULL, 1);
     xTaskCreate(uart_rx_task, "uart_rx_task", 1024 * 8, NULL, 10, NULL);
+    xTaskCreate(freq_display_task, "freq_display_task", 1024 * 4, NULL, 10, NULL);
 
 
 
@@ -627,12 +669,10 @@ int app_main(void){
     config->window_start_callback = &window_start_callback;
     config->frequency_update_callback = &frequency_callback;
 
-    xQueueRPM = xQueueCreate(2000, sizeof(sensor_data_t));
-
 
     // task takes ownership of allocated memory
     // TEMP ISOLATION: frequency task disabled to locate heap corruptor
-    // xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
+     xTaskCreate(&frequency_count_task_function, "frequency_count_task", 1024 * 8, config, 15, NULL);
 
 
 
