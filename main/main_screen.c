@@ -26,12 +26,13 @@
 
 #define CHART_POINTS 200
 #define CHART_HISTORY_US 4000000LL
-#define CHART_UPDATE_US \
-    (CHART_HISTORY_US / CHART_POINTS)
+#define CHART_UPDATE_US (CHART_HISTORY_US / CHART_POINTS)
 
 #define RPM_CHART_MAX 5000
 #define TORQUE_CHART_MAX 100
-#define POWER_CHART_MAX 25
+
+#define POWER_CHART_MAX 1000
+#define POWER_CHART_SCALE 100.0
 
 #define PI_VALUE 3.14159265358979323846
 #define HP_WATTS 745.699872
@@ -39,12 +40,12 @@
 #define TORQUE_CHART_SCALE 1000.0
 
 #define RPM_WINDOW_US 50000LL
-#define ACCEL_WINDOW_US 150000LL
+#define ACCEL_WINDOW_US 100000LL
 
-#define RAW_HISTORY_SIZE 64
-#define ACCEL_HISTORY_SIZE 32
+#define RAW_HISTORY_SIZE 512
+#define ACCEL_HISTORY_SIZE 256
 
-#define ACCEL_MIN_SPAN_US 60000LL
+#define ACCEL_MIN_SPAN_US 40000LL
 #define ACCEL_MIN_SAMPLES 5
 
 #define MAX_SAMPLE_GAP_US 1000000LL
@@ -115,6 +116,8 @@ static lv_chart_series_t *ser_pot = NULL;
 static lv_obj_t *label_max_col1 = NULL;
 static lv_obj_t *label_max_col2 = NULL;
 
+static lv_obj_t *label_distance = NULL;
+
 /* =========================================================
  * MEASUREMENTS
  * ========================================================= */
@@ -129,11 +132,25 @@ static double current_rpm = 0.0;
 static int64_t last_chart_stamp = 0;
 
 /* =========================================================
+ * DISTANCE MEASUREMENT
+ * ========================================================= */
+
+/*
+ * Total equivalent distance traveled.
+ */
+static double distance_m = 0.0;
+
+/*
+ * Distance when maximum roller RPM was reached.
+ */
+static double distance_at_max_rpm_m = 0.0;
+
+/* =========================================================
  * RAW PULSE HISTORY
  * ========================================================= */
 
 typedef struct {
-    uint32_t pulses;
+    double pulses;
     int64_t start_us;
     int64_t end_us;
 } raw_sample_t;
@@ -184,7 +201,7 @@ static void measurement_history_reset(void)
  * ========================================================= */
 
 static void raw_history_add(
-    uint32_t pulses,
+    double pulses,
     int64_t start_us,
     int64_t end_us)
 {
@@ -219,22 +236,19 @@ static double calculate_rolling_rpm(
         return 0.0;
     }
 
-    int64_t window_start =
-        now_us - RPM_WINDOW_US;
+    int64_t window_start = now_us - RPM_WINDOW_US;
 
     double total_pulses = 0.0;
     double total_time_us = 0.0;
 
     int64_t earliest_start = now_us;
+    int64_t latest_end = window_start;
 
     for (uint16_t i = 0; i < raw_count; i++) {
 
         int index =
-            (int)raw_head - 1 - (int)i;
-
-        if (index < 0) {
-            index += RAW_HISTORY_SIZE;
-        }
+            ((int)raw_head - 1 - (int)i +
+             RAW_HISTORY_SIZE) % RAW_HISTORY_SIZE;
 
         const raw_sample_t *sample =
             &raw_history[index];
@@ -272,12 +286,16 @@ static double calculate_rolling_rpm(
             (double)sample_duration;
 
         total_pulses +=
-            (double)sample->pulses * fraction;
+            sample->pulses * fraction;
 
         total_time_us += (double)overlap_us;
 
         if (start < earliest_start) {
             earliest_start = start;
+        }
+
+        if (end > latest_end) {
+            latest_end = end;
         }
     }
 
@@ -285,13 +303,9 @@ static double calculate_rolling_rpm(
         return 0.0;
     }
 
-    /*
-     * Effective timestamp at the center of
-     * the actual measurement interval.
-     */
     *effective_stamp =
         earliest_start +
-        (now_us - earliest_start) / 2;
+        (latest_end - earliest_start) / 2;
 
     double rpm =
         total_pulses * 60000000.0 /
@@ -312,6 +326,18 @@ static void acceleration_history_add(
     double omega,
     int64_t stamp_us)
 {
+    if (accel_count > 0) {
+
+        int previous =
+            ((int)accel_head - 1 +
+             ACCEL_HISTORY_SIZE) % ACCEL_HISTORY_SIZE;
+
+        if (stamp_us <=
+            accel_history[previous].stamp_us) {
+            return;
+        }
+    }
+
     accel_sample_t *sample =
         &accel_history[accel_head];
 
@@ -330,8 +356,7 @@ static void acceleration_history_add(
  * ANGULAR ACCELERATION
  * ========================================================= */
 
-static double calculate_acceleration(
-    int64_t now_us)
+static double calculate_acceleration(int64_t now_us)
 {
     double sum_t = 0.0;
     double sum_w = 0.0;
@@ -344,11 +369,8 @@ static double calculate_acceleration(
     for (uint16_t i = 0; i < accel_count; i++) {
 
         int index =
-            (int)accel_head - 1 - (int)i;
-
-        if (index < 0) {
-            index += ACCEL_HISTORY_SIZE;
-        }
+            ((int)accel_head - 1 - (int)i +
+             ACCEL_HISTORY_SIZE) % ACCEL_HISTORY_SIZE;
 
         const accel_sample_t *sample =
             &accel_history[index];
@@ -376,7 +398,6 @@ static double calculate_acceleration(
         sum_tw += t * w;
 
         oldest_stamp = sample->stamp_us;
-
         n++;
     }
 
@@ -493,7 +514,6 @@ static lv_obj_t *create_card(
     );
 
     lv_obj_set_style_border_width(card, 1, 0);
-
     lv_obj_set_style_pad_all(card, 0, 0);
     lv_obj_set_scrollable(card, false);
 
@@ -765,6 +785,15 @@ static void update_statistics(void)
         max_torque,
         max_pot
     );
+
+    if (label_distance) {
+
+        lv_label_set_text_fmt(
+            label_distance,
+            "%.1f m",
+            distance_at_max_rpm_m
+        );
+    }
 }
 
 /* =========================================================
@@ -818,6 +847,9 @@ void reset_measurements(void)
 
     last_chart_stamp = 0;
 
+    distance_m = 0.0;
+    distance_at_max_rpm_m = 0.0;
+
     measurement_history_reset();
 }
 
@@ -865,6 +897,10 @@ static void clear_display_cb(lv_event_t *e)
 
     if (label_max_col2) {
         lv_label_set_text(label_max_col2, "--");
+    }
+
+    if (label_distance) {
+        lv_label_set_text(label_distance, "0.0 m");
     }
 }
 
@@ -1112,6 +1148,33 @@ static void create_header(lv_obj_t *parent)
         LV_TEXT_ALIGN_CENTER,
         0
     );
+
+    /*
+     * Distance to maximum RPM.
+     */
+    label_distance = create_label(
+        parent,
+        "0.0 m",
+        &lv_font_montserrat_12,
+        COLOR_CYAN
+    );
+
+    lv_obj_set_pos(
+        label_distance,
+        TOOLBAR_X - 4,
+        164
+    );
+
+    lv_obj_set_width(
+        label_distance,
+        TOOLBAR_W + 8
+    );
+
+    lv_obj_set_style_text_align(
+        label_distance,
+        LV_TEXT_ALIGN_CENTER,
+        0
+    );
 }
 
 /* =========================================================
@@ -1253,7 +1316,7 @@ void main_screen_init(lv_obj_t *screen)
         screen,
         POWER_Y,
         "POWER",
-        "W",
+        "0-10 W",
         COLOR_GREEN,
         POWER_CHART_MAX,
         &ser_pot
@@ -1351,8 +1414,11 @@ void freq_display_task(void *arg)
         }
 
         /*
-         * Handle missing zero samples.
+         * Adjust pulse count when intervals overlap.
          */
+        double adjusted_pulses =
+            (double)sd.counter;
+
         if (have_sample_end) {
 
             int64_t gap_us =
@@ -1365,7 +1431,7 @@ void freq_display_task(void *arg)
             } else if (gap_us > 0) {
 
                 raw_history_add(
-                    0,
+                    0.0,
                     previous_sample_end,
                     sample_start
                 );
@@ -1378,11 +1444,15 @@ void freq_display_task(void *arg)
                     lvgl_unlock();
                     continue;
                 }
+
+                adjusted_pulses *=
+                    (double)(sample_end - sample_start) /
+                    (double)sd.window_us;
             }
         }
 
         raw_history_add(
-            sd.counter,
+            adjusted_pulses,
             sample_start,
             sample_end
         );
@@ -1404,9 +1474,6 @@ void freq_display_task(void *arg)
                 &rpm_stamp
             );
 
-        /*
-         * Angular velocity in rad/s.
-         */
         double omega =
             2.0 * PI_VALUE * rpm / 60.0;
 
@@ -1424,16 +1491,12 @@ void freq_display_task(void *arg)
         double alpha =
             calculate_acceleration(rpm_stamp);
 
-        
         /*
          * =================================================
          * TORQUE
          * =================================================
          */
 
-        /*
-         * Signed inertial torque.
-         */
         double torque_signed =
             DYNO_MOI * alpha;
 
@@ -1441,9 +1504,6 @@ void freq_display_task(void *arg)
             torque_signed = 0.0;
         }
 
-        /*
-         * Positive driving torque for display.
-         */
         double torque_display =
             fmax(0.0, torque_signed);
 
@@ -1483,12 +1543,41 @@ void freq_display_task(void *arg)
 
         /*
          * =================================================
+         * DISTANCE
+         * =================================================
+         *
+         * Calculate distance directly from encoder pulses.
+         *
+         * Each pulse represents:
+         *
+         * PI * roller diameter / encoder slots
+         *
+         * No RPM averaging or time integration.
+         */
+
+        if (ENCODER_SLOTS > 0) {
+
+            double distance_per_pulse =
+                PI_VALUE *
+                DIAMETRO_M /
+                (double)ENCODER_SLOTS;
+
+            distance_m +=
+                (double)sd.counter *
+                distance_per_pulse;
+        }
+
+        /*
+         * =================================================
          * CHART VALUES
          * =================================================
          */
 
         double torque_mnm =
             torque_display * TORQUE_CHART_SCALE;
+
+        double power_chart =
+            power_watts * POWER_CHART_SCALE;
 
         /*
          * =================================================
@@ -1498,8 +1587,15 @@ void freq_display_task(void *arg)
 
         current_rpm = rpm;
 
+        /*
+         * Record distance when a new maximum
+         * roller RPM is reached.
+         */
         if (rpm > max_rpm) {
+
             max_rpm = rpm;
+
+            distance_at_max_rpm_m = distance_m;
         }
 
         if (torque_display > max_torque) {
@@ -1516,6 +1612,36 @@ void freq_display_task(void *arg)
 
         /*
          * =================================================
+         * OPTIONAL DEBUG OUTPUT
+         * =================================================
+         */
+
+#if 0
+        static uint32_t debug_counter = 0;
+
+        if (++debug_counter >= 20) {
+
+            debug_counter = 0;
+
+            printf(
+                "RPM=%.1f | "
+                "ALPHA=%.2f | "
+                "TORQUE=%.5f Nm | "
+                "POWER=%.3f W | "
+                "HP=%.5f | "
+                "DIST=%.2f m\n",
+                rpm,
+                alpha,
+                torque_display,
+                power_watts,
+                power_hp,
+                distance_at_max_rpm_m
+            );
+        }
+#endif
+
+        /*
+         * =================================================
          * DISPLAY
          * =================================================
          */
@@ -1524,7 +1650,7 @@ void freq_display_task(void *arg)
 
             if (last_chart_stamp == 0 ||
                 sample_end - last_chart_stamp >=
-                    CHART_UPDATE_US) {
+                CHART_UPDATE_US) {
 
                 last_chart_stamp = sample_end;
 
@@ -1545,7 +1671,7 @@ void freq_display_task(void *arg)
                 chart_add_value(
                     chart_pot,
                     ser_pot,
-                    power_watts,
+                    power_chart,
                     POWER_CHART_MAX
                 );
             }
