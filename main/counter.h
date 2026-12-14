@@ -30,6 +30,8 @@ typedef struct
  */
 void frequency_count_task_function(void * pvParameter);
 
+void init_counter(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,148 @@
+<svg class="dark " xmlns="http://www.w3.org/2000/svg" viewBox="0 0 818.7 402" width="818.7" height="402" id="m28a940__root" data-diagram-type="ascii">
+  <style data-mercat-style="universal">.mercat text{font-family:'Google Sans',Roboto,Arial,sans-serif;fill:var(--m-text);dominant-baseline:central}.mercat .m-node .m-shape{fill:var(--m-node-fill);stroke:var(--m-node-stroke);stroke-width:1.5px}.mercat .m-edge .m-path{fill:none;stroke:var(--m-line);stroke-width:1.5px}.mercat .m-note .m-shape{fill:var(--m-note-fill);stroke:var(--m-note-stroke);stroke-width:1px}.mercat .m-note .m-label{fill:var(--m-note-text)}.mercat .t-label{font-size:13px;font-weight:500}</style>
+  <style data-mercat-style="theme-light">#m28a940__root{--m-bg:#ffffff;--m-text:#1f1f1f;--m-line:#545454;--m-node-fill:#f8f9fa;--m-node-stroke:#747775;--m-note-fill:#fef9e7;--m-note-stroke:#f39c12;--m-note-text:#1f1f1f}</style>
+  <style data-mercat-style="theme-dark">#m28a940__root.dark{--m-bg:#1f1f1f;--m-text:#e3e3e3;--m-line:#bfbfbf;--m-node-fill:#2d2e30;--m-node-stroke:#8e918f;--m-note-fill:#69550d;--m-note-stroke:#f39c12;--m-note-text:#e3e3e3}</style>
+  <style data-mercat-style="type">#m28a940__root .rect-pill{fill:var(--m-bg);stroke:var(--m-node-stroke);stroke-width:1.5px}#m28a940__root .label-text{fill:var(--m-text);font-size:13px;font-weight:500;white-space:pre}#m28a940__root .arrow-line,#m28a940__root .bus-line{fill:none;stroke:var(--m-line);stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round}#m28a940__root .annotation-text{fill:var(--m-text);font-size:12px;font-weight:500;white-space:pre}</style>
+  <style data-mercat-style="diagram">#m28a940__root text{font-family:Google Sans Mono, Roboto Mono, monospace}</style>
+  <g class="mercat mercat-ascii">
+    <defs>
+      <marker id="m28a940__mk-arrow" refX="9.45" refY="3.4" markerWidth="10.8" markerHeight="6.8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <path d="M 0 0 L 10.8 3.4 L 0 6.8 Z" class="m-marker" fill="var(--m-line)" stroke="none"/>
+      </marker>
+    </defs>
+    <g class="m-node shape inner" id="m28a940__node__n0" data-role="step">
+      <rect x="59.5" y="59" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="117" y="69" class="m-label t-label label-text" text-anchor="middle">181 (180Ω)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n1" data-role="step">
+      <rect x="59.5" y="103" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="117" y="113" class="m-label t-label label-text" text-anchor="middle">103 (10kΩ)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n2" data-role="step">
+      <rect x="59.5" y="191" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="117" y="201" class="m-label t-label label-text" text-anchor="middle">103 (10kΩ)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n3" data-role="step">
+      <rect x="221" y="235" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="278.5" y="245" class="m-label t-label label-text" text-anchor="middle">103 (10kΩ)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n4" data-role="step">
+      <rect x="59.5" y="279" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="117" y="289" class="m-label t-label label-text" text-anchor="middle">103 (10kΩ)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n5" data-role="step">
+      <rect x="297.5" y="323" width="115" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="355" y="333" class="m-label t-label label-text" text-anchor="middle">LED Estado</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n6" data-role="step">
+      <rect x="425" y="323" width="106.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="478.25" y="333" class="m-label t-label label-text" text-anchor="middle">102 (1kΩ)</text>
+    </g>
+    <g class="m-node shape inner" id="m28a940__node__n7" data-role="step">
+      <rect x="59.5" y="367" width="106.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="112.75" y="377" class="m-label t-label label-text" text-anchor="middle">102 (1kΩ)</text>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n0__0" data-role="connector">
+      <line x1="27.75" y1="69" x2="59.5" y2="69" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n0__a1__0" data-role="connector">
+      <line x1="174.5" y1="69" x2="268.65" y2="69" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__a1__a2__0" data-role="connector">
+      <line x1="397.5" y1="69" x2="489.65" y2="69" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n1__0" data-role="connector">
+      <line x1="27.75" y1="113" x2="59.5" y2="113" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n1__a3__0" data-role="connector">
+      <line x1="174.5" y1="113" x2="489.65" y2="113" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__a4__a5__0" data-role="connector">
+      <line x1="380.5" y1="157" x2="489.65" y2="157" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n2__0" data-role="connector">
+      <line x1="27.75" y1="201" x2="59.5" y2="201" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n2__a6__0" data-role="connector">
+      <line x1="174.5" y1="201" x2="489.65" y2="201" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n3__a7__0" data-role="connector">
+      <line x1="336" y1="245" x2="489.65" y2="245" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n4__0" data-role="connector">
+      <line x1="27.75" y1="289" x2="59.5" y2="289" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n4__a8__0" data-role="connector">
+      <line x1="174.5" y1="289" x2="489.65" y2="289" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__a8__a9__0" data-role="connector">
+      <line x1="652.5" y1="289" x2="676.65" y2="289" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n5__0" data-role="connector">
+      <line x1="265.75" y1="333" x2="297.5" y2="333" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n6__a10__0" data-role="connector">
+      <line x1="531.5" y1="333" x2="557.65" y2="333" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n7__0" data-role="connector">
+      <line x1="27.75" y1="377" x2="59.5" y2="377" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__n7__a11__0" data-role="connector">
+      <line x1="166" y1="377" x2="268.65" y2="377" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__a11__a12__0" data-role="connector">
+      <line x1="491" y1="377" x2="515.15" y2="377" class="m-path arrow-line" marker-end="url(#m28a940__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__pt__0" data-role="connector">
+      <line x1="27.75" y1="47" x2="27.75" y2="377" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__pt__1" data-role="connector">
+      <line x1="265.75" y1="113" x2="265.75" y2="135" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__n3__0" data-role="connector">
+      <line x1="265.75" y1="201" x2="265.75" y2="235" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="m28a940__edge__pt__pt__2" data-role="connector">
+      <line x1="265.75" y1="289" x2="265.75" y2="333" class="m-path bus-line"/>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a0" data-role="annotation">
+      <text x="15" y="25" class="m-label t-label annotation-text" text-anchor="start">VCC (3.3V - 5V)</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a1" data-role="annotation">
+      <text x="278.5" y="69" class="m-label t-label annotation-text" text-anchor="start">LED Emisor IR</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a2" data-role="annotation">
+      <text x="499.5" y="69" class="m-label t-label annotation-text" text-anchor="start">GND</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a3" data-role="annotation">
+      <text x="499.5" y="113" class="m-label t-label annotation-text" text-anchor="start">Pin 3 (+IN) LM393 (y pin AO)</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a4" data-role="annotation">
+      <text x="219" y="157" class="m-label t-label annotation-text" text-anchor="start">Fototransistor NPN</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a5" data-role="annotation">
+      <text x="499.5" y="157" class="m-label t-label annotation-text" text-anchor="start">GND</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a6" data-role="annotation">
+      <text x="499.5" y="201" class="m-label t-label annotation-text" text-anchor="start">Pin 2 (-IN) LM393 (Umbral fijo = VCC/2)</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a7" data-role="annotation">
+      <text x="499.5" y="245" class="m-label t-label annotation-text" text-anchor="start">GND</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a8" data-role="annotation">
+      <text x="499.5" y="289" class="m-label t-label annotation-text" text-anchor="start">Pin 1 (OUT) LM393</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a9" data-role="annotation">
+      <text x="686.5" y="289" class="m-label t-label annotation-text" text-anchor="start">Pin DO</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a10" data-role="annotation">
+      <text x="567.5" y="333" class="m-label t-label annotation-text" text-anchor="start">VCC (Enciende cuando DO = LOW)</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a11" data-role="annotation">
+      <text x="278.5" y="377" class="m-label t-label annotation-text" text-anchor="start">LED Encendido (电源指示 )</text>
+    </g>
+    <g class="m-node m-note" id="m28a940__note__a12" data-role="annotation">
+      <text x="525" y="377" class="m-label t-label annotation-text" text-anchor="start">GND</text>
+    </g>
+  </g>
+</svg>

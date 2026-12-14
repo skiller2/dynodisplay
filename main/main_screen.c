@@ -3,6 +3,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
+#include <limits.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
 
 #include "lvgl.h"
 
@@ -11,44 +17,67 @@
 #include "conf_screen.h"
 #include "gauge_screen.h"
 
-/* -------------------------------------------------------
- * Configuration
- * ------------------------------------------------------- */
+/* =========================================================
+ * CONFIGURATION
+ * ========================================================= */
 
 #define SCREEN_W 320
 #define SCREEN_H 240
 
-#define RANURAS_DECODER 60.0
+#define CHART_POINTS 200
+#define CHART_HISTORY_US 4000000LL
+#define CHART_UPDATE_US \
+    (CHART_HISTORY_US / CHART_POINTS)
 
-#define CHART_POINTS 40
-
-#define RPM_CHART_MAX 60000
+#define RPM_CHART_MAX 5000
 #define TORQUE_CHART_MAX 100
-#define POWER_CHART_MAX 200
+#define POWER_CHART_MAX 25
 
 #define PI_VALUE 3.14159265358979323846
 #define HP_WATTS 745.699872
 
-/* -------------------------------------------------------
- * Colors
- * ------------------------------------------------------- */
+#define TORQUE_CHART_SCALE 1000.0
 
-#define COLOR_BG      lv_color_hex(0x080D16)
-#define COLOR_CARD    lv_color_hex(0x141E2C)
-#define COLOR_BUTTON  lv_color_hex(0x263344)
-#define COLOR_BORDER  lv_color_hex(0x344458)
+#define RPM_WINDOW_US 50000LL
+#define ACCEL_WINDOW_US 150000LL
 
-#define COLOR_CYAN    lv_color_hex(0x00D9FF)
-#define COLOR_GREEN   lv_color_hex(0x00FFAA)
-#define COLOR_ORANGE  lv_color_hex(0xFFAA33)
-#define COLOR_RED     lv_color_hex(0xFF354A)
+#define RAW_HISTORY_SIZE 64
+#define ACCEL_HISTORY_SIZE 32
 
-#define COLOR_TEXT    lv_color_hex(0xFFFFFF)
-#define COLOR_MUTED   lv_color_hex(0x78889A)
+#define ACCEL_MIN_SPAN_US 60000LL
+#define ACCEL_MIN_SAMPLES 5
 
-/* -------------------------------------------------------
- * Landscape layout
- * ------------------------------------------------------- */
+#define MAX_SAMPLE_GAP_US 1000000LL
+
+/*
+ * Total moment of inertia:
+ * 2 rollers, 0.2656 kg each
+ * External diameter: 40 mm
+ * Internal diameter: 17 mm
+ * Unit: kg*m^2
+ */
+#define DYNO_MOI 0.0001254376
+
+/* =========================================================
+ * COLORS
+ * ========================================================= */
+
+#define COLOR_BG lv_color_hex(0x080D16)
+#define COLOR_CARD lv_color_hex(0x141E2C)
+#define COLOR_BUTTON lv_color_hex(0x263344)
+#define COLOR_BORDER lv_color_hex(0x344458)
+
+#define COLOR_CYAN lv_color_hex(0x00D9FF)
+#define COLOR_GREEN lv_color_hex(0x00FFAA)
+#define COLOR_ORANGE lv_color_hex(0xFFAA33)
+#define COLOR_RED lv_color_hex(0xFF354A)
+
+#define COLOR_TEXT lv_color_hex(0xFFFFFF)
+#define COLOR_MUTED lv_color_hex(0x78889A)
+
+/* =========================================================
+ * LANDSCAPE LAYOUT
+ * ========================================================= */
 
 #define CHART_X 4
 #define CHART_W 274
@@ -65,9 +94,9 @@
 #define TOOLBAR_W 34
 #define TOOLBAR_BTN_H 34
 
-/* -------------------------------------------------------
- * Globals
- * ------------------------------------------------------- */
+/* =========================================================
+ * UI GLOBALS
+ * ========================================================= */
 
 static lv_obj_t *main_screen = NULL;
 
@@ -86,9 +115,9 @@ static lv_chart_series_t *ser_pot = NULL;
 static lv_obj_t *label_max_col1 = NULL;
 static lv_obj_t *label_max_col2 = NULL;
 
-/* -------------------------------------------------------
- * Measurements
- * ------------------------------------------------------- */
+/* =========================================================
+ * MEASUREMENTS
+ * ========================================================= */
 
 static double max_rpm = 0.0;
 static double max_torque = 0.0;
@@ -97,13 +126,291 @@ static double max_kph = 0.0;
 
 static double current_rpm = 0.0;
 
-static double previous_velang = 0.0;
-static int64_t previous_stamp = 0;
-static bool have_previous = false;
+static int64_t last_chart_stamp = 0;
 
-/* -------------------------------------------------------
- * UI helpers
- * ------------------------------------------------------- */
+/* =========================================================
+ * RAW PULSE HISTORY
+ * ========================================================= */
+
+typedef struct {
+    uint32_t pulses;
+    int64_t start_us;
+    int64_t end_us;
+} raw_sample_t;
+
+static raw_sample_t raw_history[RAW_HISTORY_SIZE];
+
+static uint16_t raw_head = 0;
+static uint16_t raw_count = 0;
+
+static int64_t previous_sample_end = 0;
+static bool have_sample_end = false;
+
+/* =========================================================
+ * ACCELERATION HISTORY
+ * ========================================================= */
+
+typedef struct {
+    double omega;
+    int64_t stamp_us;
+} accel_sample_t;
+
+static accel_sample_t accel_history[ACCEL_HISTORY_SIZE];
+
+static uint16_t accel_head = 0;
+static uint16_t accel_count = 0;
+
+/* =========================================================
+ * RESET HISTORY
+ * ========================================================= */
+
+static void measurement_history_reset(void)
+{
+    raw_head = 0;
+    raw_count = 0;
+
+    accel_head = 0;
+    accel_count = 0;
+
+    previous_sample_end = 0;
+    have_sample_end = false;
+
+    memset(raw_history, 0, sizeof(raw_history));
+    memset(accel_history, 0, sizeof(accel_history));
+}
+
+/* =========================================================
+ * RAW HISTORY
+ * ========================================================= */
+
+static void raw_history_add(
+    uint32_t pulses,
+    int64_t start_us,
+    int64_t end_us)
+{
+    if (end_us <= start_us) {
+        return;
+    }
+
+    raw_sample_t *sample = &raw_history[raw_head];
+
+    sample->pulses = pulses;
+    sample->start_us = start_us;
+    sample->end_us = end_us;
+
+    raw_head = (raw_head + 1) % RAW_HISTORY_SIZE;
+
+    if (raw_count < RAW_HISTORY_SIZE) {
+        raw_count++;
+    }
+}
+
+/* =========================================================
+ * RPM ESTIMATION
+ * ========================================================= */
+
+static double calculate_rolling_rpm(
+    int64_t now_us,
+    int64_t *effective_stamp)
+{
+    *effective_stamp = now_us;
+
+    if (raw_count == 0 || ENCODER_SLOTS <= 0) {
+        return 0.0;
+    }
+
+    int64_t window_start =
+        now_us - RPM_WINDOW_US;
+
+    double total_pulses = 0.0;
+    double total_time_us = 0.0;
+
+    int64_t earliest_start = now_us;
+
+    for (uint16_t i = 0; i < raw_count; i++) {
+
+        int index =
+            (int)raw_head - 1 - (int)i;
+
+        if (index < 0) {
+            index += RAW_HISTORY_SIZE;
+        }
+
+        const raw_sample_t *sample =
+            &raw_history[index];
+
+        if (sample->end_us <= window_start) {
+            break;
+        }
+
+        int64_t start = sample->start_us;
+        int64_t end = sample->end_us;
+
+        if (start < window_start) {
+            start = window_start;
+        }
+
+        if (end > now_us) {
+            end = now_us;
+        }
+
+        if (end <= start) {
+            continue;
+        }
+
+        int64_t sample_duration =
+            sample->end_us - sample->start_us;
+
+        if (sample_duration <= 0) {
+            continue;
+        }
+
+        int64_t overlap_us = end - start;
+
+        double fraction =
+            (double)overlap_us /
+            (double)sample_duration;
+
+        total_pulses +=
+            (double)sample->pulses * fraction;
+
+        total_time_us += (double)overlap_us;
+
+        if (start < earliest_start) {
+            earliest_start = start;
+        }
+    }
+
+    if (total_time_us <= 0.0) {
+        return 0.0;
+    }
+
+    /*
+     * Effective timestamp at the center of
+     * the actual measurement interval.
+     */
+    *effective_stamp =
+        earliest_start +
+        (now_us - earliest_start) / 2;
+
+    double rpm =
+        total_pulses * 60000000.0 /
+        ((double)ENCODER_SLOTS * total_time_us);
+
+    if (!isfinite(rpm) || rpm < 0.0) {
+        return 0.0;
+    }
+
+    return rpm;
+}
+
+/* =========================================================
+ * ACCELERATION HISTORY
+ * ========================================================= */
+
+static void acceleration_history_add(
+    double omega,
+    int64_t stamp_us)
+{
+    accel_sample_t *sample =
+        &accel_history[accel_head];
+
+    sample->omega = omega;
+    sample->stamp_us = stamp_us;
+
+    accel_head =
+        (accel_head + 1) % ACCEL_HISTORY_SIZE;
+
+    if (accel_count < ACCEL_HISTORY_SIZE) {
+        accel_count++;
+    }
+}
+
+/* =========================================================
+ * ANGULAR ACCELERATION
+ * ========================================================= */
+
+static double calculate_acceleration(
+    int64_t now_us)
+{
+    double sum_t = 0.0;
+    double sum_w = 0.0;
+    double sum_tt = 0.0;
+    double sum_tw = 0.0;
+
+    int n = 0;
+    int64_t oldest_stamp = now_us;
+
+    for (uint16_t i = 0; i < accel_count; i++) {
+
+        int index =
+            (int)accel_head - 1 - (int)i;
+
+        if (index < 0) {
+            index += ACCEL_HISTORY_SIZE;
+        }
+
+        const accel_sample_t *sample =
+            &accel_history[index];
+
+        int64_t age_us =
+            now_us - sample->stamp_us;
+
+        if (age_us < 0) {
+            continue;
+        }
+
+        if (age_us > ACCEL_WINDOW_US) {
+            break;
+        }
+
+        double t =
+            -(double)age_us / 1000000.0;
+
+        double w = sample->omega;
+
+        sum_t += t;
+        sum_w += w;
+
+        sum_tt += t * t;
+        sum_tw += t * w;
+
+        oldest_stamp = sample->stamp_us;
+
+        n++;
+    }
+
+    if (n < ACCEL_MIN_SAMPLES) {
+        return 0.0;
+    }
+
+    if (now_us - oldest_stamp < ACCEL_MIN_SPAN_US) {
+        return 0.0;
+    }
+
+    double count = (double)n;
+
+    double denominator =
+        count * sum_tt - sum_t * sum_t;
+
+    if (fabs(denominator) < 1e-12) {
+        return 0.0;
+    }
+
+    double acceleration =
+        (count * sum_tw - sum_t * sum_w) /
+        denominator;
+
+    if (!isfinite(acceleration)) {
+        return 0.0;
+    }
+
+    return acceleration;
+}
+
+/* =========================================================
+ * UI HELPERS
+ * ========================================================= */
 
 static lv_obj_t *create_label(
     lv_obj_t *parent,
@@ -120,10 +427,6 @@ static lv_obj_t *create_label(
 
     return label;
 }
-
-/* -------------------------------------------------------
- * Button helper
- * ------------------------------------------------------- */
 
 static lv_obj_t *create_button(
     lv_obj_t *parent,
@@ -166,10 +469,6 @@ static lv_obj_t *create_button(
     return btn;
 }
 
-/* -------------------------------------------------------
- * Card helper
- * ------------------------------------------------------- */
-
 static lv_obj_t *create_card(
     lv_obj_t *parent,
     int x,
@@ -187,7 +486,12 @@ static lv_obj_t *create_card(
 
     lv_obj_set_style_radius(card, 8, 0);
 
-    lv_obj_set_style_border_color(card, COLOR_BORDER, 0);
+    lv_obj_set_style_border_color(
+        card,
+        COLOR_BORDER,
+        0
+    );
+
     lv_obj_set_style_border_width(card, 1, 0);
 
     lv_obj_set_style_pad_all(card, 0, 0);
@@ -196,9 +500,9 @@ static lv_obj_t *create_card(
     return card;
 }
 
-/* -------------------------------------------------------
- * Chart creation with watermark
- * ------------------------------------------------------- */
+/* =========================================================
+ * CHART CREATION
+ * ========================================================= */
 
 static lv_obj_t *create_graph(
     lv_obj_t *parent,
@@ -214,33 +518,41 @@ static lv_obj_t *create_graph(
     lv_obj_set_pos(chart, CHART_X, y);
     lv_obj_set_size(chart, CHART_W, CHART_H);
 
-    /* Background */
-
     lv_obj_set_style_bg_color(
-        chart, COLOR_CARD, LV_PART_MAIN
+        chart,
+        COLOR_CARD,
+        LV_PART_MAIN
     );
 
     lv_obj_set_style_bg_opa(
-        chart, LV_OPA_COVER, LV_PART_MAIN
+        chart,
+        LV_OPA_COVER,
+        LV_PART_MAIN
     );
 
     lv_obj_set_style_border_color(
-        chart, COLOR_BORDER, LV_PART_MAIN
+        chart,
+        COLOR_BORDER,
+        LV_PART_MAIN
     );
 
     lv_obj_set_style_border_width(
-        chart, 1, LV_PART_MAIN
+        chart,
+        1,
+        LV_PART_MAIN
     );
 
     lv_obj_set_style_radius(
-        chart, 6, LV_PART_MAIN
+        chart,
+        6,
+        LV_PART_MAIN
     );
 
     lv_obj_set_style_pad_all(
-        chart, 4, LV_PART_MAIN
+        chart,
+        4,
+        LV_PART_MAIN
     );
-
-    /* Chart configuration */
 
     lv_chart_set_type(
         chart,
@@ -258,8 +570,6 @@ static lv_obj_t *create_graph(
         0,
         max_value
     );
-
-    /* Grid */
 
     lv_chart_set_div_line_count(
         chart,
@@ -285,8 +595,6 @@ static lv_obj_t *create_graph(
         LV_PART_MAIN
     );
 
-    /* Series appearance */
-
     lv_obj_set_style_line_width(
         chart,
         2,
@@ -299,8 +607,6 @@ static lv_obj_t *create_graph(
         LV_PART_ITEMS
     );
 
-    /* Hide point markers */
-
     lv_obj_set_style_size(
         chart,
         0,
@@ -309,8 +615,6 @@ static lv_obj_t *create_graph(
     );
 
     lv_obj_set_scrollable(chart, false);
-
-    /* Series */
 
     *out_series = lv_chart_add_series(
         chart,
@@ -324,14 +628,9 @@ static lv_obj_t *create_graph(
         LV_CHART_POINT_NONE
     );
 
-    /* Watermark */
-
     lv_obj_t *watermark = lv_label_create(chart);
 
-    lv_label_set_text(
-        watermark,
-        title
-    );
+    lv_label_set_text(watermark, title);
 
     lv_obj_set_style_text_font(
         watermark,
@@ -363,14 +662,9 @@ static lv_obj_t *create_graph(
         LV_OBJ_FLAG_CLICKABLE
     );
 
-    /* Unit label */
-
     lv_obj_t *unit_label = lv_label_create(chart);
 
-    lv_label_set_text(
-        unit_label,
-        unit
-    );
+    lv_label_set_text(unit_label, unit);
 
     lv_obj_set_style_text_font(
         unit_label,
@@ -399,9 +693,9 @@ static lv_obj_t *create_graph(
     return chart;
 }
 
-/* -------------------------------------------------------
- * Chart update
- * ------------------------------------------------------- */
+/* =========================================================
+ * CHART UPDATE
+ * ========================================================= */
 
 static void chart_add_value(
     lv_obj_t *chart,
@@ -409,40 +703,50 @@ static void chart_add_value(
     double value,
     int32_t maximum)
 {
-    if (!chart || !series)
+    if (!chart || !series) {
         return;
+    }
 
-    if (!isfinite(value) || value < 0.0)
+    if (!isfinite(value) || value < 0.0) {
         value = 0.0;
+    }
 
-    if (value > maximum)
+    if (value > maximum) {
         value = maximum;
+    }
 
     lv_chart_set_next_value(
         chart,
         series,
-        (int32_t)value
+        (int32_t)lround(value)
     );
 }
 
-/* -------------------------------------------------------
- * Update statistics
- * ------------------------------------------------------- */
+/* =========================================================
+ * STATISTICS
+ * ========================================================= */
 
 static void update_statistics(void)
 {
-    if (!label_max_col1 || !label_max_col2)
+    if (!label_max_col1 || !label_max_col2) {
         return;
+    }
 
     int32_t max_motor_rpm = 0;
 
-    if (cfg_pinion_t > 0)
-    {
-        max_motor_rpm = (int32_t)(
+    if (cfg_pinion_t > 0) {
+
+        double motor_rpm =
             max_rpm *
             (double)cfg_spur_gear_t /
-            cfg_pinion_t
-        );
+            (double)cfg_pinion_t;
+
+        if (isfinite(motor_rpm) &&
+            motor_rpm >= 0.0 &&
+            motor_rpm <= INT32_MAX) {
+
+            max_motor_rpm = (int32_t)motor_rpm;
+        }
     }
 
     lv_label_set_text_fmt(
@@ -456,32 +760,36 @@ static void update_statistics(void)
     lv_label_set_text_fmt(
         label_max_col2,
         "%.1f km/h\n"
-        "%.1f Nm / %.1f HP",
+        "%.3f Nm / %.3f HP",
         max_kph,
         max_torque,
         max_pot
     );
 }
 
-/* -------------------------------------------------------
- * Time update
- * ------------------------------------------------------- */
+/* =========================================================
+ * TIME UPDATE
+ * ========================================================= */
 
 static void time_update_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
 
-    if (!label_time)
+    if (!label_time || !main_screen) {
         return;
+    }
 
-    if (lv_screen_active() != main_screen)
+    if (lv_screen_active() != main_screen) {
         return;
+    }
 
     time_t now = time(NULL);
+
     struct tm timeinfo;
 
-    if (localtime_r(&now, &timeinfo) == NULL)
+    if (localtime_r(&now, &timeinfo) == NULL) {
         return;
+    }
 
     char buffer[16];
 
@@ -492,27 +800,40 @@ static void time_update_timer_cb(lv_timer_t *timer)
         &timeinfo
     );
 
-    lv_label_set_text(
-        label_time,
-        buffer
-    );
+    lv_label_set_text(label_time, buffer);
 }
 
-/* -------------------------------------------------------
- * Clear measurements
- * ------------------------------------------------------- */
+/* =========================================================
+ * RESET MEASUREMENTS
+ * ========================================================= */
+
+void reset_measurements(void)
+{
+    max_rpm = 0.0;
+    max_torque = 0.0;
+    max_pot = 0.0;
+    max_kph = 0.0;
+
+    current_rpm = 0.0;
+
+    last_chart_stamp = 0;
+
+    measurement_history_reset();
+}
+
+/* =========================================================
+ * CLEAR DISPLAY
+ * ========================================================= */
 
 static void clear_display_cb(lv_event_t *e)
 {
     (void)e;
 
-    if (cont_scroll)
-    {
+    if (cont_scroll) {
         lv_obj_clean(cont_scroll);
     }
 
-    if (chart_rpm && ser_rpm)
-    {
+    if (chart_rpm && ser_rpm) {
         lv_chart_set_all_value(
             chart_rpm,
             ser_rpm,
@@ -520,8 +841,7 @@ static void clear_display_cb(lv_event_t *e)
         );
     }
 
-    if (chart_torque && ser_torque)
-    {
+    if (chart_torque && ser_torque) {
         lv_chart_set_all_value(
             chart_torque,
             ser_torque,
@@ -529,8 +849,7 @@ static void clear_display_cb(lv_event_t *e)
         );
     }
 
-    if (chart_pot && ser_pot)
-    {
+    if (chart_pot && ser_pot) {
         lv_chart_set_all_value(
             chart_pot,
             ser_pot,
@@ -540,41 +859,31 @@ static void clear_display_cb(lv_event_t *e)
 
     reset_measurements();
 
-    if (label_max_col1)
-    {
-        lv_label_set_text(
-            label_max_col1,
-            "--"
-        );
+    if (label_max_col1) {
+        lv_label_set_text(label_max_col1, "--");
     }
 
-    if (label_max_col2)
-    {
-        lv_label_set_text(
-            label_max_col2,
-            "--"
-        );
+    if (label_max_col2) {
+        lv_label_set_text(label_max_col2, "--");
     }
 }
 
-/* -------------------------------------------------------
- * Brightness slider
- * ------------------------------------------------------- */
+/* =========================================================
+ * BRIGHTNESS SLIDER
+ * ========================================================= */
 
 void slider_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) !=
-        LV_EVENT_VALUE_CHANGED)
+        LV_EVENT_VALUE_CHANGED) {
         return;
+    }
 
-    lv_obj_t *slider =
-        lv_event_get_target(e);
+    lv_obj_t *slider = lv_event_get_target(e);
 
-    int value =
-        lv_slider_get_value(slider);
+    int value = lv_slider_get_value(slider);
 
-    if (label_brightness)
-    {
+    if (label_brightness) {
         lv_label_set_text_fmt(
             label_brightness,
             "%d %%",
@@ -584,17 +893,16 @@ void slider_event_cb(lv_event_t *e)
 
     last_brightness = value;
 
-    if (!display_off)
-    {
+    if (!display_off) {
         bsp_brightness_set_level(value);
     }
 
     lv_event_stop_bubbling(e);
 }
 
-/* -------------------------------------------------------
- * Brightness UI
- * ------------------------------------------------------- */
+/* =========================================================
+ * BRIGHTNESS UI
+ * ========================================================= */
 
 void lvgl_brightness_ui_init(lv_obj_t *parent)
 {
@@ -634,8 +942,7 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
         35
     );
 
-    lv_obj_t *slider =
-        lv_slider_create(obj);
+    lv_obj_t *slider = lv_slider_create(obj);
 
     lv_slider_set_range(
         slider,
@@ -645,11 +952,13 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
 
     int brightness = last_brightness;
 
-    if (brightness < 1)
+    if (brightness < 1) {
         brightness = 1;
+    }
 
-    if (brightness > 100)
+    if (brightness > 100) {
         brightness = 100;
+    }
 
     lv_slider_set_value(
         slider,
@@ -704,9 +1013,9 @@ void lvgl_brightness_ui_init(lv_obj_t *parent)
     );
 }
 
-/* -------------------------------------------------------
- * Navigation
- * ------------------------------------------------------- */
+/* =========================================================
+ * NAVIGATION
+ * ========================================================= */
 
 static void config_btn_cb(lv_event_t *e)
 {
@@ -720,9 +1029,9 @@ static void gauge_btn_cb(lv_event_t *e)
     gauge_screen_show();
 }
 
-/* -------------------------------------------------------
- * Right toolbar
- * ------------------------------------------------------- */
+/* =========================================================
+ * RIGHT TOOLBAR
+ * ========================================================= */
 
 static void create_header(lv_obj_t *parent)
 {
@@ -805,9 +1114,9 @@ static void create_header(lv_obj_t *parent)
     );
 }
 
-/* -------------------------------------------------------
- * Statistics panel
- * ------------------------------------------------------- */
+/* =========================================================
+ * STATISTICS PANEL
+ * ========================================================= */
 
 static void create_statistics(lv_obj_t *parent)
 {
@@ -875,9 +1184,9 @@ static void create_statistics(lv_obj_t *parent)
     );
 }
 
-/* -------------------------------------------------------
- * Main screen initialization
- * ------------------------------------------------------- */
+/* =========================================================
+ * MAIN SCREEN INITIALIZATION
+ * ========================================================= */
 
 void main_screen_init(lv_obj_t *screen)
 {
@@ -909,51 +1218,48 @@ void main_screen_init(lv_obj_t *screen)
 
     lv_obj_set_scrollable(screen, false);
 
-    /* Right toolbar */
-
     create_header(screen);
 
-    /* RPM */
+    char cfg_label_graph_rpm[32];
+
+    snprintf(
+        cfg_label_graph_rpm,
+        sizeof(cfg_label_graph_rpm),
+        "0 - %dK",
+        RPM_CHART_MAX / 1000
+    );
 
     chart_rpm = create_graph(
         screen,
         RPM_Y,
-        "RPM",
-        "0 - 60K",
+        "ROLL RPM",
+        cfg_label_graph_rpm,
         COLOR_ORANGE,
         RPM_CHART_MAX,
         &ser_rpm
     );
 
-    /* Torque */
-
     chart_torque = create_graph(
         screen,
         TORQUE_Y,
         "TORQUE",
-        "Nm",
+        "mNm",
         COLOR_CYAN,
         TORQUE_CHART_MAX,
         &ser_torque
     );
 
-    /* Power */
-
     chart_pot = create_graph(
         screen,
         POWER_Y,
         "POWER",
-        "HP",
+        "W",
         COLOR_GREEN,
         POWER_CHART_MAX,
         &ser_pot
     );
 
-    /* Maximum measurements */
-
     create_statistics(screen);
-
-    /* Timers */
 
     lv_timer_create(
         time_update_timer_cb,
@@ -968,9 +1274,9 @@ void main_screen_init(lv_obj_t *screen)
     );
 }
 
-/* -------------------------------------------------------
- * Screen access
- * ------------------------------------------------------- */
+/* =========================================================
+ * SCREEN ACCESS
+ * ========================================================= */
 
 lv_obj_t *main_screen_get(void)
 {
@@ -982,39 +1288,20 @@ double main_screen_get_current_rpm(void)
     return current_rpm;
 }
 
-/* -------------------------------------------------------
- * Show main screen
- * ------------------------------------------------------- */
+/* =========================================================
+ * SHOW MAIN SCREEN
+ * ========================================================= */
 
 void main_screen_show(void)
 {
-    if (main_screen)
-    {
+    if (main_screen) {
         lv_screen_load(main_screen);
     }
 }
 
-/* -------------------------------------------------------
- * Reset measurements
- * ------------------------------------------------------- */
-
-void reset_measurements(void)
-{
-    max_rpm = 0.0;
-    max_torque = 0.0;
-    max_pot = 0.0;
-    max_kph = 0.0;
-
-    current_rpm = 0.0;
-
-    previous_velang = 0.0;
-    previous_stamp = 0;
-    have_previous = false;
-}
-
-/* -------------------------------------------------------
- * Frequency display task
- * ------------------------------------------------------- */
+/* =========================================================
+ * FREQUENCY DISPLAY TASK
+ * ========================================================= */
 
 void freq_display_task(void *arg)
 {
@@ -1022,72 +1309,167 @@ void freq_display_task(void *arg)
 
     sensor_data_t sd;
 
-    while (1)
-    {
+    while (true) {
+
         if (xQueueReceive(
                 xQueueRPM,
                 &sd,
-                pdMS_TO_TICKS(200)) != pdTRUE)
-        {
+                pdMS_TO_TICKS(200)
+            ) != pdTRUE) {
             continue;
         }
 
-        if (sd.window_us == 0)
+        if (sd.window_us == 0) {
             continue;
+        }
 
-        double window_s =
-            (double)sd.window_us / 1000000.0;
+        /*
+         * Reconstruct acquisition interval.
+         */
+        int64_t sample_end =
+            sd.stamp + (int64_t)sd.window_us / 2;
 
-        /* Roller RPM */
+        int64_t sample_start =
+            sample_end - (int64_t)sd.window_us;
+
+        if (sample_end <= sample_start) {
+            continue;
+        }
+
+        if (!lvgl_lock(-1)) {
+            continue;
+        }
+
+        /*
+         * Reject out-of-order samples.
+         */
+        if (have_sample_end &&
+            sample_end <= previous_sample_end) {
+
+            lvgl_unlock();
+            continue;
+        }
+
+        /*
+         * Handle missing zero samples.
+         */
+        if (have_sample_end) {
+
+            int64_t gap_us =
+                sample_start - previous_sample_end;
+
+            if (gap_us > MAX_SAMPLE_GAP_US) {
+
+                measurement_history_reset();
+
+            } else if (gap_us > 0) {
+
+                raw_history_add(
+                    0,
+                    previous_sample_end,
+                    sample_start
+                );
+
+            } else if (gap_us < 0) {
+
+                sample_start = previous_sample_end;
+
+                if (sample_start >= sample_end) {
+                    lvgl_unlock();
+                    continue;
+                }
+            }
+        }
+
+        raw_history_add(
+            sd.counter,
+            sample_start,
+            sample_end
+        );
+
+        previous_sample_end = sample_end;
+        have_sample_end = true;
+
+        /*
+         * =================================================
+         * RPM
+         * =================================================
+         */
+
+        int64_t rpm_stamp = sample_end;
 
         double rpm =
-            (double)sd.counter * 60.0 /
-            (window_s * RANURAS_DECODER);
+            calculate_rolling_rpm(
+                sample_end,
+                &rpm_stamp
+            );
 
-        /* Angular velocity */
-
-        double velang =
+        /*
+         * Angular velocity in rad/s.
+         */
+        double omega =
             2.0 * PI_VALUE * rpm / 60.0;
 
-        /* Angular acceleration */
+        /*
+         * =================================================
+         * ANGULAR ACCELERATION
+         * =================================================
+         */
 
-        double acceleration = 0.0;
+        acceleration_history_add(
+            omega,
+            rpm_stamp
+        );
 
-        if (have_previous)
-        {
-            int64_t elapsed_us =
-                sd.stamp - previous_stamp;
+        double alpha =
+            calculate_acceleration(rpm_stamp);
 
-            if (elapsed_us <= 0)
-                continue;
+        
+        /*
+         * =================================================
+         * TORQUE
+         * =================================================
+         */
 
-            double elapsed_s =
-                (double)elapsed_us / 1000000.0;
+        /*
+         * Signed inertial torque.
+         */
+        double torque_signed =
+            DYNO_MOI * alpha;
 
-            acceleration =
-                (velang - previous_velang) /
-                elapsed_s;
+        if (!isfinite(torque_signed)) {
+            torque_signed = 0.0;
         }
 
-        /* Moment of inertia */
+        /*
+         * Positive driving torque for display.
+         */
+        double torque_display =
+            fmax(0.0, torque_signed);
 
-        double moi =
-            cfg_moi / 1000.0;
+        /*
+         * =================================================
+         * POWER
+         * =================================================
+         */
 
-        /* Torque */
+        double power_watts =
+            torque_display * omega;
 
-        double torque =
-            moi * acceleration;
+        if (!isfinite(power_watts) ||
+            power_watts < 0.0) {
 
-        if (torque < 0.0)
-            torque = 0.0;
+            power_watts = 0.0;
+        }
 
-        /* Power */
+        double power_hp =
+            power_watts / HP_WATTS;
 
-        double power =
-            torque * velang / HP_WATTS;
-
-        /* Roller speed */
+        /*
+         * =================================================
+         * SPEED
+         * =================================================
+         */
 
         double kph =
             DIAMETRO_M *
@@ -1095,32 +1477,57 @@ void freq_display_task(void *arg)
             rpm *
             0.06;
 
-        /* Store previous measurement */
+        if (!isfinite(kph) || kph < 0.0) {
+            kph = 0.0;
+        }
 
-        previous_velang = velang;
-        previous_stamp = sd.stamp;
-        have_previous = true;
+        /*
+         * =================================================
+         * CHART VALUES
+         * =================================================
+         */
 
-        /* Update measurements */
+        double torque_mnm =
+            torque_display * TORQUE_CHART_SCALE;
 
-        if (lvgl_lock(-1))
-        {
-            current_rpm = rpm;
+        /*
+         * =================================================
+         * MAXIMUM MEASUREMENTS
+         * =================================================
+         */
 
-            if (rpm > max_rpm)
-                max_rpm = rpm;
+        current_rpm = rpm;
 
-            if (torque > max_torque)
-                max_torque = torque;
+        if (rpm > max_rpm) {
+            max_rpm = rpm;
+        }
 
-            if (power > max_pot)
-                max_pot = power;
+        if (torque_display > max_torque) {
+            max_torque = torque_display;
+        }
 
-            if (kph > max_kph)
-                max_kph = kph;
+        if (power_hp > max_pot) {
+            max_pot = power_hp;
+        }
 
-            if (lv_screen_active() == main_screen)
-            {
+        if (kph > max_kph) {
+            max_kph = kph;
+        }
+
+        /*
+         * =================================================
+         * DISPLAY
+         * =================================================
+         */
+
+        if (lv_screen_active() == main_screen) {
+
+            if (last_chart_stamp == 0 ||
+                sample_end - last_chart_stamp >=
+                    CHART_UPDATE_US) {
+
+                last_chart_stamp = sample_end;
+
                 chart_add_value(
                     chart_rpm,
                     ser_rpm,
@@ -1131,21 +1538,21 @@ void freq_display_task(void *arg)
                 chart_add_value(
                     chart_torque,
                     ser_torque,
-                    torque,
+                    torque_mnm,
                     TORQUE_CHART_MAX
                 );
 
                 chart_add_value(
                     chart_pot,
                     ser_pot,
-                    power,
+                    power_watts,
                     POWER_CHART_MAX
                 );
-
-                update_statistics();
             }
 
-            lvgl_unlock();
+            update_statistics();
         }
+
+        lvgl_unlock();
     }
 }

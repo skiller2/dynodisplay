@@ -44,14 +44,11 @@ typedef struct
 //#define RMT_CLK_DIV       20    // results in 0.25us steps (80MHz / 20 = 4 MHz
 //#define RMT_CLK_DIV       1     // results in 25ns steps (80MHz / 2 / 1 = 40 MHz)
 
-#define SAMPLE_PERIOD .1  // seconds
 
 // The counter is signed 16-bit, so maximum positive value is 32767
 // The filter is unsigned 10-bit, maximum value is 1023. Use full period of maximum frequency.
 // For higher expected frequencies, the sample period and filter must be reduced.
 
-#define WINDOW_DURATION 0.025  // is in seconds.
-#define FILTER_LENGTH 1023  // APB @ 80MHz, limits to < 39,100 Hz
 
 #define MAX_FREQ_DISPLAY_HZ 40000  // maximum frequency shown on chart/label (uint32_t)
 
@@ -71,6 +68,23 @@ typedef struct
 // suitable up to 16,383,500 Hz - no filter
 //#define WINDOW_LENGTH 0.001  // seconds
 //#define FILTER_LENGTH 0  // APB @ 80MHz, limits to < 40 MHz
+// RMT symbols per memory block (ESP32-S3 has 48 words per RMT memory block)
+#define RMT_SYMBOLS_PER_BLOCK 48
+
+
+
+
+#define SAMPLE_PERIOD_MS      10   // sample period in milliseconds, probar 50
+#define ENCODER_SLOTS         60
+#define FILTER_LENGTH         1023   //#define FILTER_LENGTH 1023  // APB @ 80MHz, limits to < 39,100 Hz
+
+//#define ACCEL_SAMPLES         5
+//#define DISPLAY_UPDATE_MS     100
+//#define STOP_TIMEOUT_MS       300
+
+
+#define SAMPLE_PERIOD          ((float)SAMPLE_PERIOD_MS / 1000.0)   //Convert to seconds
+
 
 
 #endif /* MAIN_H_ */

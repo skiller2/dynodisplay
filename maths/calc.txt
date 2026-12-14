@@ -1,0 +1,15 @@
+Momento de Inercia rotacional del [ Kg m2 ]
+I = 1/2 * m * ( R^2 + r^2 )
+
+Momento angular [Kg m2 / s]
+L = I * w
+
+Torque [Nm]
+T = L / t
+
+4 Rulemanes grandes de c/u   0.0664 Kg
+
+Cada Rodillo pesa 0.2656 k
+Diametro interno 17mm.
+
+

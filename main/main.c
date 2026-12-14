@@ -278,76 +278,56 @@ static void lvgl_touch_cb(
 {
     (void)drv;
 
-    uint16_t raw_x = 0;
-    uint16_t raw_y = 0;
-    uint8_t touch_count = 0;
+    uint16_t x = 0;
+    uint16_t y = 0;
+    uint8_t count = 0;
+
+    data->state = LV_INDEV_STATE_RELEASED;
 
     esp_lcd_touch_read_data(tp);
 
     bool pressed = esp_lcd_touch_get_coordinates(
         tp,
-        &raw_x,
-        &raw_y,
+        &x,
+        &y,
         NULL,
-        &touch_count,
+        &count,
         1
     );
 
-    if (!pressed || touch_count == 0)
-    {
-        data->state = LV_INDEV_STATE_RELEASED;
+    if (!pressed || count == 0)
         return;
-    }
 
+
+ESP_LOGI(
+        TAG,
+        "Touch Original: x=%d, y=%d, count=%d",
+        x,
+        y,
+        count);
     last_touch_time = time(NULL);
 
-    if (display_off)
-    {
+    if (display_off) {
         display_set_off(false);
-        data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
 
-    /*
-     * Landscape transformation
-     */
+    if (x >= LCD_H_RES || y >= LCD_V_RES)
+        return;
 
-    int32_t x = 319 - (int32_t)raw_y;
-    int32_t y = (int32_t)raw_x;
-
-    if (x < 0) x = 0;
-    if (x > 319) x = 319;
-
-    if (y < 0) y = 0;
-    if (y > 239) y = 239;
-
-    /*
-     * Diagnostic logging.
-     * Limit output to once every 250 ms.
-     */
-
-    static uint32_t last_log = 0;
-    uint32_t now = lv_tick_get();
-
-    if ((uint32_t)(now - last_log) >= 250)
-    {
-        ESP_LOGI(
-            TAG,
-            "TOUCH raw=(%u,%u) mapped=(%ld,%ld)",
-            raw_x,
-            raw_y,
-            (long)x,
-            (long)y
-        );
-
-        last_log = now;
-    }
-
-    data->point.x = x;
+    data->point.x = (LCD_H_RES - 1) - x;
     data->point.y = y;
-
     data->state = LV_INDEV_STATE_PRESSED;
+
+ESP_LOGI(
+        TAG,
+        "Touch Processed: x=%d, y=%d, count=%d",
+        data->point.x,
+        data->point.y,
+        count);
+
 }
+
 
 /* -------------------------------------------------------
  * LVGL display initialization
@@ -560,14 +540,14 @@ void touch_init(void)
          * Preserve the original touch geometry.
          */
 
-        .x_max = LCD_V_RES,
-        .y_max = LCD_H_RES,
+        .x_max = LCD_H_RES,
+        .y_max = LCD_V_RES,
 
         .rst_gpio_num = -1,
         .int_gpio_num = -1,
 
         .flags = {
-            .swap_xy = 0,
+            .swap_xy = 1,
             .mirror_x = 0,
             .mirror_y = 0}};
 
@@ -767,29 +747,6 @@ void task(void *param)
 }
 
 /* -------------------------------------------------------
- * Frequency callbacks
- * ------------------------------------------------------- */
-
-static void window_start_callback(void)
-{
-    /*
-     * Reserved for future use.
-     */
-}
-
-static void frequency_callback(double hz)
-{
-    /*
-     * Avoid logging every frequency sample.
-     *
-     * High-frequency logging can interfere
-     * with measurement timing.
-     */
-
-    (void)hz;
-}
-
-/* -------------------------------------------------------
  * Main
  * ------------------------------------------------------- */
 
@@ -910,6 +867,8 @@ int app_main(void)
 
     assert(result == pdPASS);
 
+
+
     /* -----------------------------------------------
      * Measurement display task
      * ----------------------------------------------- */
@@ -924,57 +883,8 @@ int app_main(void)
 
     assert(result == pdPASS);
 
-    /* -----------------------------------------------
-     * Frequency counter configuration
-     * ----------------------------------------------- */
 
-    frequency_count_configuration_t *config =
-        calloc(1, sizeof(*config));
-
-    assert(config != NULL);
-
-    config->pcnt_gpio =
-        GPIO_SIGNAL_INPUT;
-
-    config->rmt_gpio =
-        GPIO_RMT_GATE;
-
-    config->rmt_clk_div =
-        RMT_CLK_DIV;
-
-    config->rmt_max_blocks =
-        RMT_MAX_BLOCKS;
-
-    config->sampling_period_seconds =
-        SAMPLE_PERIOD;
-
-    config->sampling_window_seconds =
-        WINDOW_DURATION;
-
-    config->filter_length =
-        FILTER_LENGTH;
-
-    config->window_start_callback =
-        window_start_callback;
-
-    config->frequency_update_callback =
-        frequency_callback;
-
-    /* -----------------------------------------------
-     * Frequency counter task
-     * ----------------------------------------------- */
-
-    result = xTaskCreate(
-        frequency_count_task_function,
-        "frequency_count_task",
-        1024 * 8,
-        config,
-        15,
-        NULL);
-
-    assert(result == pdPASS);
-
-    ESP_LOGI(TAG, "DynoDisplay initialized");
+    init_counter();
 
     return 0;
 }
